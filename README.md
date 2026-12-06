@@ -1,6 +1,7 @@
 # `<snow-drift>`
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/@wojcieh/snow-drift"><img src="https://img.shields.io/npm/v/%40wojcieh%2Fsnow-drift?style=for-the-badge&logo=npm&color=cb3837" alt="npm version" /></a>
   <a href="https://wojciehm.github.io/snow-drift/"><img src="https://img.shields.io/badge/Live_Playground-Demo-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Playground" /></a>
   <a href="https://github.com/wojciehm/snow-drift/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wojciehm/snow-drift/ci.yml?branch=main&style=for-the-badge&logo=github&label=Tests" alt="CI Tests" /></a>
   <a href="https://github.com/wojciehm/snow-drift/releases"><img src="https://img.shields.io/github/v/release/wojciehm/snow-drift?style=for-the-badge&logo=github" alt="GitHub Release" /></a>
@@ -33,7 +34,7 @@ Zero-dependency **`<snow-drift>` Web Component** (`9.3 KB` brotli / `10.4 KB` gz
 
 | Package | License | Framework | DOM Drifts | Circular `border-radius` Arcs | Headline Glyph Contours | Chain Avalanches |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
-| **`snow-drift`** | **MIT** | **Any (Web Component)** | ✅ | ✅ | ✅ | ✅ |
+| **`@wojcieh/snow-drift`** | **MIT** | **Any (Web Component)** | ✅ | ✅ | ✅ | ✅ |
 | `@zachleat/snow-fall` | MIT | Any (Web Component) | ➖ | ➖ | ➖ | ➖ |
 | `@hdcodedev/snowfall` | MIT | React only | ✅ | ➖ | ➖ | ➖ |
 | `@elementalfx/weather` | MIT | Vanilla JS (multi-FX) | ✅ | ➖ | ➖ | ➖ |
@@ -46,7 +47,7 @@ Zero-dependency **`<snow-drift>` Web Component** (`9.3 KB` brotli / `10.4 KB` gz
 ### 1. CDN / Static Sites (Hugo, Astro, WordPress, Ghost, Plain HTML)
 
 ```html
-<script type="module" src="https://unpkg.com/snow-drift"></script>
+<script type="module" src="https://unpkg.com/@wojcieh/snow-drift"></script>
 
 <snow-drift
   surfaces="article, .card, .avatar"
@@ -59,18 +60,18 @@ Zero-dependency **`<snow-drift>` Web Component** (`9.3 KB` brotli / `10.4 KB` gz
 Prefer a classic `<script defer>` tag via jsDelivr?
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/npm/snow-drift@1/dist/snow-drift.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/@wojcieh/snow-drift@1/dist/snow-drift.min.js"></script>
 <snow-drift surfaces=".card, .avatar" controls></snow-drift>
 ```
 
 ### 2. npm / Bundlers (Vite, Next.js, Astro, SvelteKit, Nuxt, React, Vue)
 
 ```bash
-npm install snow-drift
+npm install @wojcieh/snow-drift
 ```
 
 ```js
-import "snow-drift";
+import "@wojcieh/snow-drift";
 ```
 
 Then render `<snow-drift>` anywhere in your layout:

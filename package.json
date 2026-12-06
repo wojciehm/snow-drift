@@ -1,6 +1,9 @@
 {
-  "name": "snow-drift",
+  "name": "@wojcieh/snow-drift",
   "version": "1.0.1",
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Zero-dependency <snow-drift> Web Component with real DOM drift accumulation, circular border-radius snow caps, glyph-contour headline snowbanks, wind gusts, chain-reaction avalanches, and cursor snow-clearing.",
   "keywords": [
     "snow",
