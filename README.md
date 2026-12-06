@@ -103,6 +103,7 @@ Omit `controls` if you want to use your own site button instead of the built-in 
 | `surfaces` | `""` | CSS selector for cards, containers, pills, and avatars where snowdrifts accumulate. |
 | `text-surfaces` | `""` | CSS selector for headings or badges where snow settles along per-word glyph contours. |
 | `floor` | `"true"` | Accumulate a snowbank along the bottom edge of the viewport (`"true"` or `"false"`). |
+| `bury` | `"blizzard"` | Allow the floor snowbank to grow uncapped and bury the viewport: `"blizzard"` (only during Blizzard mode), `"true"` (always), or `"false"` (capped at ~68px). |
 | `avalanches` | `"true"` | Enable automatic wind and overload slab avalanches (`"true"` or `"false"`). |
 | `interactive` | `"true"` | Enable pointer flake repulsion and cursor snowbank brushing (`"true"` or `"false"`). |
 | `controls` | *unset* | Boolean attribute. Renders the built-in floating toggle pill inside Shadow DOM. |

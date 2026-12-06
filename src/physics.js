@@ -4,38 +4,39 @@
  */
 
 export const BIN_PX = 5;
+export const MAX_NEIGHBOR_SLOPE = 1.15;
 export const MODES = ["normal", "blizzard", "light", "off"];
 
 export const MODE_CONFIGS = {
   blizzard: {
-    minMult: 2.1,
-    maxMult: 3.1,
-    speedMult: 1.85,
-    depositMult: 1.45,
+    minMult: 2.3,
+    maxMult: 3.3,
+    speedMult: 1.9,
+    depositMult: 1.75,
     gustMinWait: 90,
     gustMaxWait: 240,
     gustStrengthMin: 1.5,
     gustStrengthMax: 3.4,
   },
   light: {
-    minMult: 0.35,
-    maxMult: 0.65,
-    speedMult: 0.82,
-    depositMult: 0.75,
-    gustMinWait: 520,
-    gustMaxWait: 1100,
-    gustStrengthMin: 0.35,
-    gustStrengthMax: 0.95,
+    minMult: 0.28,
+    maxMult: 0.52,
+    speedMult: 0.75,
+    depositMult: 0.14,
+    gustMinWait: 560,
+    gustMaxWait: 1200,
+    gustStrengthMin: 0.3,
+    gustStrengthMax: 0.85,
   },
   normal: {
-    minMult: 0.62,
-    maxMult: 1.55,
-    speedMult: 1.0,
-    depositMult: 1.05,
-    gustMinWait: 300,
-    gustMaxWait: 780,
-    gustStrengthMin: 0.65,
-    gustStrengthMax: 2.05,
+    minMult: 0.5,
+    maxMult: 1.1,
+    speedMult: 0.9,
+    depositMult: 0.28,
+    gustMinWait: 360,
+    gustMaxWait: 880,
+    gustStrengthMin: 0.5,
+    gustStrengthMax: 1.75,
   },
 };
 
@@ -150,14 +151,45 @@ export function slopeFactor(surf, binIdx, binPx = BIN_PX) {
 }
 
 /**
+ * Symmetric sandpile / angle-of-repose relaxation (forward + backward pass)
+ * so deep snowbanks slump horizontally into smooth alpine hills without spikes or directional bias.
+ */
+export function relaxRange(arr, startIdx, endIdx, maxCap, maxSlope = MAX_NEIGHBOR_SLOPE) {
+  for (let i = startIdx; i < endIdx; i++) {
+    const diff = arr[i] - arr[i + 1];
+    if (diff > maxSlope) {
+      const move = (diff - maxSlope) * 0.48;
+      arr[i] -= move;
+      arr[i + 1] = Math.min(maxCap, arr[i + 1] + move);
+    } else if (diff < -maxSlope) {
+      const moveBack = (-diff - maxSlope) * 0.48;
+      arr[i + 1] -= moveBack;
+      arr[i] = Math.min(maxCap, arr[i] + moveBack);
+    }
+  }
+  for (let j = endIdx - 1; j >= startIdx; j--) {
+    const diff = arr[j] - arr[j + 1];
+    if (diff > maxSlope) {
+      const move = (diff - maxSlope) * 0.48;
+      arr[j] -= move;
+      arr[j + 1] = Math.min(maxCap, arr[j + 1] + move);
+    } else if (diff < -maxSlope) {
+      const moveBack = (-diff - maxSlope) * 0.48;
+      arr[j + 1] -= moveBack;
+      arr[j] = Math.min(maxCap, arr[j] + moveBack);
+    }
+  }
+}
+
+/**
  * Deposits a landed snowflake onto a surface's 1D heightmap using a Gaussian kernel
- * and 3-tap smoothing pass so drifts form organic mounds rather than jagged spikes.
+ * and sandpile relaxation so drifts form organic mounds rather than jagged spikes.
  */
 export function depositOnSurface(surf, localBinFloat, radius, mult = 1, binPx = BIN_PX) {
   if (surf.maxBin <= surf.minBin) return;
   const arr = surf.bins;
   const c = Math.max(surf.minBin, Math.min(surf.maxBin, Math.round(localBinFloat)));
-  const shapeBoost = surf.shape === "circle" ? 0.72 : surf.baseProfile ? 0.56 : 0.6;
+  const shapeBoost = surf.shape === "circle" ? 0.72 : surf.baseProfile ? 0.56 : 0.64;
   const amount = radius * shapeBoost * mult;
 
   for (let k = -4; k <= 4; k++) {
@@ -169,8 +201,9 @@ export function depositOnSurface(surf, localBinFloat, radius, mult = 1, binPx = 
     arr[idx] = Math.min(cap, arr[idx] + amount * weight);
   }
 
-  const sStart = Math.max(surf.minBin + 1, c - 5);
-  const sEnd = Math.min(surf.maxBin, c + 5);
+  const sStart = Math.max(surf.minBin + 1, c - 6);
+  const sEnd = Math.min(surf.maxBin, c + 6);
+  relaxRange(arr, sStart, sEnd, surf.maxH * 1.08);
   for (let s = sStart; s < sEnd; s++) {
     arr[s] = (arr[s - 1] + arr[s] * 2.4 + arr[s + 1]) / 4.4;
   }
@@ -186,7 +219,7 @@ export function depositBottom(bottomBins, localBinFloat, radius, maxH, mult = 1)
   const maxBin = bottomBins.length - 1;
   if (maxBin <= minBin) return;
   const c = Math.max(minBin, Math.min(maxBin, Math.round(localBinFloat)));
-  const amount = radius * 0.54 * mult;
+  const amount = radius * 0.62 * mult;
 
   for (let k = -4; k <= 4; k++) {
     const idx = c + k;
@@ -195,11 +228,12 @@ export function depositBottom(bottomBins, localBinFloat, radius, maxH, mult = 1)
     bottomBins[idx] = Math.min(maxH, bottomBins[idx] + amount * weight);
   }
 
-  const sStart = Math.max(minBin + 1, c - 6);
-  const sEnd = Math.min(maxBin, c + 6);
-  for (let s = sStart; s < sEnd; s++) {
+  const sStart = Math.max(minBin, c - 8);
+  const sEnd = Math.min(maxBin, c + 8);
+  relaxRange(bottomBins, sStart, sEnd, maxH);
+  for (let s = Math.max(minBin + 1, c - 5); s < Math.min(maxBin, c + 5); s++) {
     bottomBins[s] =
-      (bottomBins[s - 1] + bottomBins[s] * 2 + bottomBins[s + 1]) * 0.25;
+      (bottomBins[s - 1] + bottomBins[s] * 2.4 + bottomBins[s + 1]) / 4.4;
   }
 }
 

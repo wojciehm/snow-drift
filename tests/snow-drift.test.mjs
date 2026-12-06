@@ -15,6 +15,8 @@ import {
   ensureBinsArray,
   baseSurfaceY,
   slopeFactor,
+  relaxRange,
+  MAX_NEIGHBOR_SLOPE,
   depositOnSurface,
   depositBottom,
   findAvalanchePeak,
@@ -164,6 +166,29 @@ test("Avalanche detection responds to wind gusts and shears overloaded snow slab
   const chunks = shearAvalanche(surf, gustHit.peakIdx, 2.1, BIN_PX, 60, () => 0.5);
   assert.ok(chunks.length > 0, "Avalanche should emit falling snow chunks");
   assert.ok(bins[gustHit.peakIdx] < beforePeak * 0.5, "Peak height should drop after shear");
+});
+
+test("relaxRange smooths narrow spikes symmetrically without left/right directional bias", () => {
+  const n = 41;
+  const arr = new Float32Array(n);
+  arr[20] = 90; // sharp narrow spike in the middle
+
+  for (let p = 0; p < 30; p++) {
+    relaxRange(arr, 0, n - 1, 500);
+  }
+
+  assert.ok(arr[20] < 35, `Expected spike to slump horizontally, got ${arr[20]}`);
+  // Symmetry check around bin 20
+  assert.ok(
+    Math.abs(arr[15] - arr[25]) < 0.25,
+    `Expected symmetric relaxation (${arr[15]} vs ${arr[25]})`
+  );
+  for (let i = 0; i < n - 1; i++) {
+    assert.ok(
+      Math.abs(arr[i] - arr[i + 1]) <= MAX_NEIGHBOR_SLOPE + 0.05,
+      `Neighbor slope exceeded angle of repose at bin ${i}`
+    );
+  }
 });
 
 test("Dist artifacts exist and minified bundle stays under 12 KB gzip budget", () => {

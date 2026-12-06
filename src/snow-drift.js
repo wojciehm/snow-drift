@@ -7,6 +7,7 @@ import {
   ensureBinsArray,
   baseSurfaceY,
   slopeFactor,
+  relaxRange,
   depositOnSurface,
   depositBottom,
   findAvalanchePeak,
@@ -74,6 +75,7 @@ export class SnowDriftElement extends BaseElement {
       "surfaces",
       "text-surfaces",
       "floor",
+      "bury",
       "avalanches",
       "interactive",
       "controls",
@@ -330,12 +332,12 @@ export class SnowDriftElement extends BaseElement {
     }
 
     if (this._floorEnabled && this._bottomBins.length > 2) {
-      const maxBottomH = this._maxBottomHeight();
+      const seedCap = Math.min(68, Math.max(30, this._h * 0.075));
       for (let b = 0; b < this._bottomBins.length; b++) {
         const wave = 0.72 + 0.28 * Math.sin(b * 0.14 + 0.8);
         this._bottomBins[b] = Math.max(
           this._bottomBins[b],
-          maxBottomH * f * 0.55 * wave
+          seedCap * f * 0.55 * wave
         );
       }
     }
@@ -439,13 +441,13 @@ export class SnowDriftElement extends BaseElement {
 
         if (shape === "circle") {
           padPx = r.width * 0.12;
-          defaultMaxH = Math.min(18, Math.max(11, r.width * 0.16));
+          defaultMaxH = Math.min(24, Math.max(12, r.width * 0.2));
         } else if (shape === "pill") {
           padPx = Math.min(20, r.height * 0.4);
-          defaultMaxH = 13;
+          defaultMaxH = 14;
         } else {
           padPx = Math.max(5, Math.min(16, Math.max(tlRad, trRad) * 0.65 || 8));
-          defaultMaxH = r.height < 44 ? 12 : 20;
+          defaultMaxH = r.height < 44 ? 14 : Math.min(40, Math.max(20, Math.round(r.width * 0.07)));
         }
 
         const customMaxH = parseFloat(el.getAttribute("data-snow-max-height"));
@@ -512,7 +514,15 @@ export class SnowDriftElement extends BaseElement {
     return clean;
   }
 
+  get _buryEnabled() {
+    const raw = (this.getAttribute("bury") || "blizzard").trim().toLowerCase();
+    if (raw === "true" || raw === "1" || raw === "always") return true;
+    if (raw === "false" || raw === "0" || raw === "never") return false;
+    return this._currentMode === "blizzard";
+  }
+
   _maxBottomHeight() {
+    if (this._buryEnabled) return Math.max(68, this._h);
     return Math.min(68, Math.max(30, this._h * 0.075));
   }
 
@@ -905,28 +915,33 @@ export class SnowDriftElement extends BaseElement {
   }
 
   _spawnFlakeCoords(f, initialSpread) {
+    f.fg = Math.random() < 0.34;
     if (initialSpread) {
       f.x = Math.random() * Math.max(this._w, 320);
       f.y = Math.random() * Math.max(this._h, 320);
       return;
     }
     const absWind = Math.abs(this._windCurrent);
-    if (absWind > 0.55 && Math.random() < Math.min(0.45, absWind * 0.16)) {
-      f.x =
-        this._windCurrent > 0
-          ? -8 - Math.random() * 14
-          : this._w + 8 + Math.random() * 14;
-      f.y = Math.random() * this._h * 0.88;
-    } else {
-      f.x = Math.random() * this._w;
-      f.y = -8 - Math.random() * 36;
+    if (absWind > 0.55 && this._bottomBins.length > 2) {
+      const fromLeft = this._windCurrent > 0;
+      const edgeBin = fromLeft ? 0 : this._bottomBins.length - 1;
+      const openSkyH = Math.max(0, this._h - this._bottomBins[edgeBin] - 24);
+      const skyRatio = this._h > 0 ? openSkyH / this._h : 0;
+      if (openSkyH > 48 && Math.random() < Math.min(0.38, absWind * 0.14) * skyRatio) {
+        f.x = fromLeft ? -6 - Math.random() * 10 : this._w + 6 + Math.random() * 10;
+        f.y = Math.random() * openSkyH * 0.85;
+        return;
+      }
     }
+    f.x = Math.random() * this._w;
+    f.y = -8 - Math.random() * 36;
   }
 
   _makeFlake(active, initialSpread) {
     const r = 1.05 + Math.random() * 2.55;
     const f = {
       active,
+      fg: false,
       x: 0,
       y: 0,
       r,
@@ -1037,7 +1052,7 @@ export class SnowDriftElement extends BaseElement {
     for (let i = 0; i < this._visibleSurfaces.length; i++) {
       const surf = this._visibleSurfaces[i];
       if (this._frameCounter < surf.cooldownUntil) continue;
-      if (surf.top < 4 || surf.top > this._h - 16) continue;
+      if (surf.top < -8 || surf.top > this._h - 16) continue;
 
       const hit = findAvalanchePeak(surf, this._windCurrent, BIN_PX);
       if (
@@ -1126,23 +1141,26 @@ export class SnowDriftElement extends BaseElement {
     const endBin = this._bottomBins.length - 1;
     if (endBin <= 1) return;
 
-    let any = false;
+    let peak = 0;
     for (let i = 0; i <= endBin; i++) {
-      if (this._bottomBins[i] > 0.25) {
-        any = true;
-        break;
-      }
+      if (this._bottomBins[i] > peak) peak = this._bottomBins[i];
     }
-    if (!any) return;
+    if (peak <= 0.25) return;
 
     const ctx = this._ctx;
-    const grad = ctx.createLinearGradient(0, this._h - maxH, 0, this._h);
+    const grad = ctx.createLinearGradient(
+      0,
+      Math.max(0, this._h - peak - 8),
+      0,
+      this._h
+    );
     if (isDark) {
-      grad.addColorStop(0, "rgba(240, 247, 255, 0.89)");
-      grad.addColorStop(1, "rgba(198, 216, 236, 0.95)");
+      grad.addColorStop(0, "rgba(244, 249, 255, 0.92)");
+      grad.addColorStop(0.4, "rgba(218, 232, 246, 0.95)");
+      grad.addColorStop(1, "rgba(188, 210, 234, 0.97)");
     } else {
       grad.addColorStop(0, "rgba(218, 234, 250, 0.94)");
-      grad.addColorStop(1, "rgba(170, 200, 230, 0.96)");
+      grad.addColorStop(1, "rgba(170, 200, 230, 0.97)");
     }
 
     ctx.beginPath();
@@ -1166,6 +1184,31 @@ export class SnowDriftElement extends BaseElement {
       ctx.lineWidth = 0.9;
       ctx.stroke();
     }
+
+    // Keep bound light-DOM toggle buttons peeking through a warm melted pocket if buried deep
+    for (const btn of this._boundExternalToggles.keys()) {
+      if (!btn || btn.offsetParent === null) continue;
+      const tr = btn.getBoundingClientRect();
+      if (tr.width < 16 || tr.height < 16) continue;
+      const midBin = Math.max(
+        0,
+        Math.min(endBin, Math.round((tr.left + tr.width * 0.5) / BIN_PX))
+      );
+      if (this._h - this._bottomBins[midBin] < tr.bottom + 4) {
+        ctx.save();
+        ctx.globalCompositeOperation = "destination-out";
+        const pad = 4;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(tr.left - pad, tr.top - pad, tr.width + pad * 2, tr.height + pad * 2, 10);
+        } else {
+          ctx.rect(tr.left - pad, tr.top - pad, tr.width + pad * 2, tr.height + pad * 2);
+        }
+        ctx.fillStyle = "rgba(0, 0, 0, 0.92)";
+        ctx.fill();
+        ctx.restore();
+      }
+    }
   }
 
   _tick() {
@@ -1183,9 +1226,21 @@ export class SnowDriftElement extends BaseElement {
       this._checkAvalanches();
     }
 
-    if (this._frameCounter % 90 === 0 && this._floorEnabled) {
+    const maxBottomH = this._maxBottomHeight();
+
+    if (this._frameCounter % 2 === 0 && this._floorEnabled && this._bottomBins.length > 2) {
+      for (let rp = 0; rp < 3; rp++) {
+        relaxRange(this._bottomBins, 0, this._bottomBins.length - 1, maxBottomH);
+      }
+    }
+
+    if (this._frameCounter % 30 === 0 && this._floorEnabled && !this._buryEnabled) {
       for (let cb = 0; cb < this._bottomBins.length; cb++) {
-        if (this._bottomBins[cb] > 42) this._bottomBins[cb] *= 0.985;
+        if (this._bottomBins[cb] > maxBottomH) {
+          this._bottomBins[cb] = maxBottomH + (this._bottomBins[cb] - maxBottomH) * 0.88;
+        } else if (this._bottomBins[cb] > 42) {
+          this._bottomBins[cb] *= 0.99;
+        }
       }
     }
 
@@ -1212,7 +1267,6 @@ export class SnowDriftElement extends BaseElement {
     const ctx = this._ctx;
     ctx.clearRect(0, 0, this._w, this._h);
 
-    const maxBottomH = this._maxBottomHeight();
     const interactive = this._interactiveEnabled;
     const floorOn = this._floorEnabled;
 
@@ -1236,45 +1290,64 @@ export class SnowDriftElement extends BaseElement {
         }
       }
 
-      if (f.x > this._w + 16) f.x = -10;
-      if (f.x < -16) f.x = this._w + 10;
+      if (f.x > this._w + 16) {
+        const leftGroundY = this._h - (this._bottomBins[0] || 0);
+        if (floorOn && f.y >= leftGroundY - 18) {
+          this._spawnFlakeCoords(f, false);
+          continue;
+        }
+        f.x = -8;
+      } else if (f.x < -16) {
+        const rightGroundY =
+          this._h - (this._bottomBins[this._bottomBins.length - 1] || 0);
+        if (floorOn && f.y >= rightGroundY - 18) {
+          this._spawnFlakeCoords(f, false);
+          continue;
+        }
+        f.x = this._w + 8;
+      }
 
       let recycled = false;
 
-      for (let sIdx = 0; sIdx < this._visibleSurfaces.length; sIdx++) {
-        const surf = this._visibleSurfaces[sIdx];
-        if (surf.top < -10 || surf.top > this._h - 16) continue;
-        const minX = surf.left + surf.minBin * BIN_PX;
-        const maxX = surf.left + surf.maxBin * BIN_PX;
-        if (f.x < minX || f.x > maxX) continue;
+      if (f.x >= 0 && f.x <= this._w) {
+        const gBin = Math.max(
+          0,
+          Math.min(this._bottomBins.length - 1, Math.round(f.x / BIN_PX))
+        );
+        const groundY = floorOn ? this._h - this._bottomBins[gBin] : this._h + 999;
 
-        const localBin = (f.x - surf.left) / BIN_PX;
-        const bIdx = Math.max(surf.minBin, Math.min(surf.maxBin, Math.round(localBin)));
-        const baseY = baseSurfaceY(surf, bIdx, BIN_PX);
-        if (baseY < 6 || baseY > this._h - 14) continue;
-
-        const topSurfaceY = baseY - surf.bins[bIdx];
-        if (f.y >= topSurfaceY - f.r && f.y <= baseY + 4.5) {
-          depositOnSurface(surf, localBin, f.r * 0.85, cfg.depositMult, BIN_PX);
+        if (floorOn && f.y >= groundY - f.r) {
+          depositBottom(this._bottomBins, f.x / BIN_PX, f.r, maxBottomH, cfg.depositMult);
           recycled = true;
-          break;
-        }
-      }
+        } else if (!f.fg) {
+          for (let sIdx = 0; sIdx < this._visibleSurfaces.length; sIdx++) {
+            const surf = this._visibleSurfaces[sIdx];
+            if (surf.top < -10 || surf.top >= groundY || surf.top > this._h - 14) continue;
+            const minX = surf.left + surf.minBin * BIN_PX;
+            const maxX = surf.left + surf.maxBin * BIN_PX;
+            if (f.x < minX || f.x > maxX) continue;
 
-      if (!recycled) {
-        if (floorOn) {
-          const gBin = Math.max(
-            0,
-            Math.min(this._bottomBins.length - 1, Math.round(f.x / BIN_PX))
-          );
-          const groundY = this._h - this._bottomBins[gBin];
-          if (f.y >= groundY - f.r) {
-            depositBottom(this._bottomBins, f.x / BIN_PX, f.r, maxBottomH, cfg.depositMult);
-            recycled = true;
+            const localBin = (f.x - surf.left) / BIN_PX;
+            const bIdx = Math.max(surf.minBin, Math.min(surf.maxBin, Math.round(localBin)));
+            const baseY = baseSurfaceY(surf, bIdx, BIN_PX);
+            if (baseY < 6 || baseY >= groundY || baseY > this._h - 12) continue;
+
+            const topSurfaceY = baseY - surf.bins[bIdx];
+            if (f.y >= topSurfaceY - f.r && f.y <= baseY + 4.5) {
+              depositOnSurface(surf, localBin, f.r * 0.88, cfg.depositMult, BIN_PX);
+              recycled = true;
+              break;
+            }
           }
-        } else if (f.y > this._h + 8) {
+        } else if (!floorOn && f.y > this._h + 8) {
           recycled = true;
         }
+
+        if (!recycled && !floorOn && f.y > this._h + 8) {
+          recycled = true;
+        }
+      } else if (f.y > this._h + 12) {
+        recycled = true;
       }
 
       if (recycled) {
@@ -1305,8 +1378,8 @@ export class SnowDriftElement extends BaseElement {
 
       if (
         ch.alpha <= 0.06 ||
-        ch.x < -24 ||
-        ch.x > this._w + 24 ||
+        ch.x < 0 ||
+        ch.x > this._w ||
         ch.y > this._h + 24
       ) {
         this._chunks.splice(k, 1);
@@ -1399,15 +1472,16 @@ export class SnowDriftElement extends BaseElement {
         Math.min(this._bottomBins.length - 1, Math.round(this._mouseX / BIN_PX))
       );
       let brushedFloor = 0;
-      for (let k = -9; k <= 9; k++) {
+      for (let k = -10; k <= 10; k++) {
         const bIdx = bc + k;
-        if (
-          bIdx >= 0 &&
-          bIdx < this._bottomBins.length &&
-          this._mouseY >= this._h - this._bottomBins[bIdx] - 26
-        ) {
+        if (bIdx < 0 || bIdx >= this._bottomBins.length) continue;
+        const snowTopY = this._h - this._bottomBins[bIdx];
+        if (this._mouseY >= snowTopY - 24) {
+          const falloff = 1 - Math.abs(k) / 11;
+          const targetDepth = Math.max(0, this._h - this._mouseY - 18 * falloff);
+          const shaved = this._bottomBins[bIdx] - 15 * falloff;
           const before = this._bottomBins[bIdx];
-          const after = Math.max(0, before - 10 * (1 - Math.abs(k) / 10));
+          const after = Math.max(0, Math.min(before, Math.max(targetDepth, shaved)));
           brushedFloor += before - after;
           this._bottomBins[bIdx] = after;
         }
@@ -1415,7 +1489,7 @@ export class SnowDriftElement extends BaseElement {
       if (brushedFloor > 6 && this._chunks.length < MAX_CHUNKS) {
         this._chunks.push({
           x: this._mouseX + (-4 + Math.random() * 8),
-          y: this._h - 8,
+          y: Math.min(this._h - 8, this._mouseY + 4),
           r: 1.4 + Math.random() * 1.8,
           vx: vxHint + (-0.8 + Math.random() * 1.6),
           vy: -1.4 - Math.random() * 1.4,
