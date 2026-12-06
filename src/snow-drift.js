@@ -15,6 +15,7 @@ import {
 } from "./physics.js";
 import {
   clampSantaInt,
+  parseSantaSpeed,
   createSantaFlight,
   stepSantaFlight,
   stepSantaDust,
@@ -290,6 +291,14 @@ export class SnowDriftElement extends BaseElement {
       case "santa-interval":
         this._scheduleNextSanta(true);
         break;
+      case "santa-speed":
+        if (this._santaFlight && !this._santaFlight.done) {
+          const nextMult = parseSantaSpeed(newVal, 1);
+          this._santaFlight.speedMult = nextMult;
+          this._santaFlight.vx =
+            this._santaFlight.dir * this._santaFlight.baseSpeed * nextMult;
+        }
+        break;
       default:
         break;
     }
@@ -437,8 +446,8 @@ export class SnowDriftElement extends BaseElement {
           : clampSantaInt(this.getAttribute("santa-elves"), 2, 0, 5),
       speed:
         options.speed !== undefined
-          ? options.speed
-          : parseNumAttr(this.getAttribute("santa-speed"), 1, 0.35, 3),
+          ? parseSantaSpeed(options.speed, 1)
+          : parseSantaSpeed(this.getAttribute("santa-speed"), 1),
       scale:
         options.scale !== undefined
           ? options.scale
@@ -1759,4 +1768,5 @@ export {
   MODES,
   classifySurfaceShape,
   parseBorderRadiusPx,
+  parseSantaSpeed,
 };

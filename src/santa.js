@@ -4,6 +4,27 @@
  * shimmering stardust wake, and aerodynamic snowflake slipstream.
  */
 
+const SANTA_SPEED_PRESETS = {
+  slow: 0.5,
+  chill: 0.5,
+  cozy: 0.75,
+  normal: 1.0,
+  fast: 1.75,
+  turbo: 2.8,
+  supersonic: 4.5,
+};
+
+export function parseSantaSpeed(val, fallback = 1) {
+  if (val === null || val === undefined || val === "") return fallback;
+  const clean = String(val).trim().toLowerCase();
+  if (SANTA_SPEED_PRESETS[clean] !== undefined) {
+    return SANTA_SPEED_PRESETS[clean];
+  }
+  const n = parseFloat(clean);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0.2, Math.min(6, n));
+}
+
 export function clampSantaInt(val, fallback, min, max) {
   const n = parseInt(val, 10);
   if (!Number.isFinite(n)) return fallback;
@@ -14,7 +35,7 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
   const reindeer = clampSantaInt(opts.reindeer, 3, 1, 9);
   const elves = clampSantaInt(opts.elves, 2, 0, 5);
   const scale = Math.max(0.45, Math.min(2.2, Number(opts.scale) || 1));
-  const speedMult = Math.max(0.35, Math.min(3, Number(opts.speed) || 1));
+  const speedMult = parseSantaSpeed(opts.speed, 1);
   const dir =
     opts.direction === "left"
       ? -1
@@ -36,6 +57,8 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
   const wavePhase = rng() * Math.PI * 2;
   const climbSlope = (-0.06 + rng() * 0.12);
 
+  const baseSpeed = 2.55 + rng() * 0.65;
+
   return {
     x: startX,
     y: baseY,
@@ -46,7 +69,9 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
     scale,
     reindeer,
     elves,
-    vx: dir * (2.55 + rng() * 0.65) * speedMult,
+    baseSpeed,
+    speedMult,
+    vx: dir * baseSpeed * speedMult,
     vy: 0,
     waveAmp,
     waveFreq,

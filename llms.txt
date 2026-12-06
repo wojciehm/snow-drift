@@ -64,7 +64,7 @@ import "@wojcieh/snow-drift";
 - `santa-interval`: seconds between automatic sleigh flybys (`0` = manual only)
 - `santa-reindeer`: `"1"`..`"9"` (default `"3"`, Rudolph with glowing red nose leads)
 - `santa-elves`: `"0"`..`"5"` (default `"2"`, `>= 3` attaches a towed wooden mini-toboggan)
-- `santa-speed`: `"0.35"`..`"3"` (default `"1"`)
+- `santa-speed`: `"0.2"`..`"6"` or preset `"chill"` (`0.5`), `"cozy"` (`0.75`), `"normal"` (`1`), `"fast"` (`1.75`), `"turbo"` (`2.8`), `"supersonic"` (`4.5`); updates active flybys in real time
 - `santa-scale`: `"0.45"`..`"2.2"` (default `"1"`)
 - `santa-message`: optional banner text above sleigh (e.g. `"Ho ho ho!"`)
 - `z-index`: CSS z-index (default `"9990"`)

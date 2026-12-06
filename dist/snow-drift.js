@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v1.1.0 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v1.1.1 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 
 // src/physics.js
 var BIN_PX = 5;
@@ -255,6 +255,25 @@ function shearAvalanche(surf, peakIdx, windCurrent = 0, binPx = BIN_PX, chunkBud
 }
 
 // src/santa.js
+var SANTA_SPEED_PRESETS = {
+  slow: 0.5,
+  chill: 0.5,
+  cozy: 0.75,
+  normal: 1,
+  fast: 1.75,
+  turbo: 2.8,
+  supersonic: 4.5
+};
+function parseSantaSpeed(val, fallback = 1) {
+  if (val === null || val === void 0 || val === "") return fallback;
+  const clean = String(val).trim().toLowerCase();
+  if (SANTA_SPEED_PRESETS[clean] !== void 0) {
+    return SANTA_SPEED_PRESETS[clean];
+  }
+  const n = parseFloat(clean);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0.2, Math.min(6, n));
+}
 function clampSantaInt(val, fallback, min, max) {
   const n = parseInt(val, 10);
   if (!Number.isFinite(n)) return fallback;
@@ -264,7 +283,7 @@ function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.random) {
   const reindeer = clampSantaInt(opts.reindeer, 3, 1, 9);
   const elves = clampSantaInt(opts.elves, 2, 0, 5);
   const scale = Math.max(0.45, Math.min(2.2, Number(opts.scale) || 1));
-  const speedMult = Math.max(0.35, Math.min(3, Number(opts.speed) || 1));
+  const speedMult = parseSantaSpeed(opts.speed, 1);
   const dir = opts.direction === "left" ? -1 : opts.direction === "right" ? 1 : rng() < 0.5 ? 1 : -1;
   const teamSpan = (58 + reindeer * 32 + (elves >= 3 ? 62 : 12)) * scale;
   const startX = dir === 1 ? -teamSpan - 40 : viewportW + teamSpan + 40;
@@ -276,6 +295,7 @@ function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.random) {
   const waveFreq = 32e-4 + rng() * 18e-4;
   const wavePhase = rng() * Math.PI * 2;
   const climbSlope = -0.06 + rng() * 0.12;
+  const baseSpeed = 2.55 + rng() * 0.65;
   return {
     x: startX,
     y: baseY,
@@ -286,7 +306,9 @@ function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.random) {
     scale,
     reindeer,
     elves,
-    vx: dir * (2.55 + rng() * 0.65) * speedMult,
+    baseSpeed,
+    speedMult,
+    vx: dir * baseSpeed * speedMult,
     vy: 0,
     waveAmp,
     waveFreq,
@@ -954,6 +976,13 @@ var SnowDriftElement = class extends BaseElement {
       case "santa-interval":
         this._scheduleNextSanta(true);
         break;
+      case "santa-speed":
+        if (this._santaFlight && !this._santaFlight.done) {
+          const nextMult = parseSantaSpeed(newVal, 1);
+          this._santaFlight.speedMult = nextMult;
+          this._santaFlight.vx = this._santaFlight.dir * this._santaFlight.baseSpeed * nextMult;
+        }
+        break;
       default:
         break;
     }
@@ -1079,7 +1108,7 @@ var SnowDriftElement = class extends BaseElement {
     const merged = {
       reindeer: options.reindeer !== void 0 ? options.reindeer : clampSantaInt(this.getAttribute("santa-reindeer"), 3, 1, 9),
       elves: options.elves !== void 0 ? options.elves : clampSantaInt(this.getAttribute("santa-elves"), 2, 0, 5),
-      speed: options.speed !== void 0 ? options.speed : parseNumAttr(this.getAttribute("santa-speed"), 1, 0.35, 3),
+      speed: options.speed !== void 0 ? parseSantaSpeed(options.speed, 1) : parseSantaSpeed(this.getAttribute("santa-speed"), 1),
       scale: options.scale !== void 0 ? options.scale : parseNumAttr(this.getAttribute("santa-scale"), 1, 0.45, 2.2),
       direction: options.direction,
       message: options.message !== void 0 ? options.message : this.getAttribute("santa-message") || ""
@@ -2185,5 +2214,6 @@ export {
   SnowDriftElement,
   classifySurfaceShape,
   defineSnowDrift,
-  parseBorderRadiusPx
+  parseBorderRadiusPx,
+  parseSantaSpeed
 };

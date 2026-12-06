@@ -415,7 +415,7 @@
     <header class="topbar">
       <div class="brand-tag">
         <span class="brand-dot" aria-hidden="true"></span>
-        <span>&lt;snow-drift&gt; v1.1.0 · Zero-Dependency Web Component · MIT</span>
+        <span>&lt;snow-drift&gt; v1.1.1 · Zero-Dependency Web Component · MIT</span>
       </div>
       <nav class="topbar-links" aria-label="Project links">
         <a class="pill-link snow-surface" href="./llms.txt">llms.txt</a>
@@ -481,6 +481,17 @@
             <option value="5">5 (+Full Toboggan)</option>
           </select>
         </label>
+        <label class="ctrl-field" for="sel-santa-speed">
+          <span>Speed</span>
+          <select id="sel-santa-speed">
+            <option value="chill">0.5x (Chill)</option>
+            <option value="cozy">0.75x (Cozy)</option>
+            <option value="1" selected>1.0x (Normal)</option>
+            <option value="fast">1.75x (Fast)</option>
+            <option value="turbo">2.8x (Turbo)</option>
+            <option value="supersonic">4.5x (Supersonic)</option>
+          </select>
+        </label>
         <label class="ctrl-field" for="inp-santa-msg">
           <span>Banner</span>
           <input id="inp-santa-msg" type="text" value="Ho ho ho!" maxlength="36" />
@@ -543,6 +554,7 @@
   <span class="tok-attr">santa</span>
   <span class="tok-attr">santa-reindeer</span>=<span class="tok-str">"4"</span>
   <span class="tok-attr">santa-elves</span>=<span class="tok-str">"3"</span>
+  <span class="tok-attr">santa-speed</span>=<span class="tok-str">"1"</span>
   <span class="tok-attr">controls</span>
 <span class="tok-tag">&gt;&lt;/snow-drift&gt;</span></code></pre>
     </section>
@@ -648,16 +660,19 @@
       const btnAutoSanta = document.getElementById("btn-auto-santa");
       const selReindeer = document.getElementById("sel-reindeer");
       const selElves = document.getElementById("sel-elves");
+      const selSantaSpeed = document.getElementById("sel-santa-speed");
       const inpSantaMsg = document.getElementById("inp-santa-msg");
 
       function syncSantaAttrs() {
         snow.setAttribute("santa-reindeer", selReindeer.value);
         snow.setAttribute("santa-elves", selElves.value);
+        snow.setAttribute("santa-speed", selSantaSpeed.value);
         snow.setAttribute("santa-message", inpSantaMsg.value);
       }
 
       selReindeer.addEventListener("change", syncSantaAttrs);
       selElves.addEventListener("change", syncSantaAttrs);
+      selSantaSpeed.addEventListener("change", syncSantaAttrs);
       inpSantaMsg.addEventListener("input", syncSantaAttrs);
 
       btnSanta.addEventListener("click", () => {
@@ -666,6 +681,7 @@
           wake: true,
           reindeer: Number(selReindeer.value),
           elves: Number(selElves.value),
+          speed: selSantaSpeed.value,
           message: inpSantaMsg.value,
         });
         syncButtons(snow.mode);

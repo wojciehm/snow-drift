@@ -17,13 +17,24 @@ export interface SnowDriftAvalancheEventDetail {
   shape: SnowDriftSurfaceShape;
 }
 
+export type SnowDriftSantaSpeedPreset =
+  | "slow"
+  | "chill"
+  | "cozy"
+  | "normal"
+  | "fast"
+  | "turbo"
+  | "supersonic";
+
 export interface SnowDriftSantaOptions {
   reindeer?: number;
   elves?: number;
-  speed?: number;
+  speed?: number | SnowDriftSantaSpeedPreset;
   scale?: number;
   direction?: "left" | "right";
   message?: string;
+  altitude?: number;
+  progress?: number;
   wake?: boolean;
 }
 
@@ -58,6 +69,10 @@ export declare function classifySurfaceShape(
 export declare function parseBorderRadiusPx(
   rawValue: string,
   referenceSize: number
+): number;
+export declare function parseSantaSpeed(
+  val: string | number | null | undefined,
+  fallback?: number
 ): number;
 
 export declare const BIN_PX: number;
