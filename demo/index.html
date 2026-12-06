@@ -415,7 +415,7 @@
     <header class="topbar">
       <div class="brand-tag">
         <span class="brand-dot" aria-hidden="true"></span>
-        <span>&lt;snow-drift&gt; v1.1.1 · Zero-Dependency Web Component · MIT</span>
+        <span>&lt;snow-drift&gt; v1.1.2 · Zero-Dependency Web Component · MIT</span>
       </div>
       <nav class="topbar-links" aria-label="Project links">
         <a class="pill-link snow-surface" href="./llms.txt">llms.txt</a>
@@ -484,12 +484,12 @@
         <label class="ctrl-field" for="sel-santa-speed">
           <span>Speed</span>
           <select id="sel-santa-speed">
-            <option value="chill">0.5x (Chill)</option>
-            <option value="cozy">0.75x (Cozy)</option>
+            <option value="chill">0.4x (Chill)</option>
+            <option value="cozy">0.7x (Cozy)</option>
             <option value="1" selected>1.0x (Normal)</option>
-            <option value="fast">1.75x (Fast)</option>
-            <option value="turbo">2.8x (Turbo)</option>
-            <option value="supersonic">4.5x (Supersonic)</option>
+            <option value="fast">2.5x (Fast)</option>
+            <option value="turbo">6.5x (Turbo)</option>
+            <option value="supersonic">16x (Supersonic Mach 2)</option>
           </select>
         </label>
         <label class="ctrl-field" for="inp-santa-msg">
@@ -670,12 +670,7 @@
         snow.setAttribute("santa-message", inpSantaMsg.value);
       }
 
-      selReindeer.addEventListener("change", syncSantaAttrs);
-      selElves.addEventListener("change", syncSantaAttrs);
-      selSantaSpeed.addEventListener("change", syncSantaAttrs);
-      inpSantaMsg.addEventListener("input", syncSantaAttrs);
-
-      btnSanta.addEventListener("click", () => {
+      function summonWithCurrentSettings() {
         syncSantaAttrs();
         snow.flySanta({
           wake: true,
@@ -685,7 +680,26 @@
           message: inpSantaMsg.value,
         });
         syncButtons(snow.mode);
+      }
+
+      selReindeer.addEventListener("change", () => {
+        syncSantaAttrs();
+        summonWithCurrentSettings();
       });
+      selElves.addEventListener("change", () => {
+        syncSantaAttrs();
+        summonWithCurrentSettings();
+      });
+      selSantaSpeed.addEventListener("change", () => {
+        syncSantaAttrs();
+        // If no sleigh is currently mid-air, launch immediately so user sees the new speed right away!
+        if (!snow.santaFlying) {
+          summonWithCurrentSettings();
+        }
+      });
+      inpSantaMsg.addEventListener("input", syncSantaAttrs);
+
+      btnSanta.addEventListener("click", summonWithCurrentSettings);
 
       btnAutoSanta.addEventListener("click", () => {
         const currentlyOn = snow.getAttribute("santa") !== "off";

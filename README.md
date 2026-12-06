@@ -123,7 +123,7 @@ Omit `controls` if you want to use your own site button instead of the built-in 
 | `santa-interval` | `"28"` | Average seconds between automatic Santa flybys (`0` disables automatic timer for manual `flySanta()` control). |
 | `santa-reindeer` | `"3"` | Number of galloping reindeer pulling the sleigh (`1` to `9`, with Rudolph always in the lead). |
 | `santa-elves` | `"2"` | Number of elves riding along (`0` to `5`; setting `3` or more attaches a towed wooden mini-toboggan behind the sleigh). |
-| `santa-speed` | `"1"` | Flight speed multiplier (`0.2` to `6`, e.g. `"0.5"`, `"2.4"`) or preset name: `"slow"` / `"chill"` (`0.5x`), `"cozy"` (`0.75x`), `"normal"` (`1x`), `"fast"` (`1.75x`), `"turbo"` (`2.8x`), `"supersonic"` (`4.5x`). Updating this attribute adjusts active flybys in real time. |
+| `santa-speed` | `"1"` | Flight speed multiplier (`0.2` to `25`, e.g. `"0.4"`, `"12"`) or preset name: `"slow"` / `"chill"` (`0.4x`), `"cozy"` (`0.7x`), `"normal"` (`1x`), `"fast"` (`2.5x`), `"turbo"` (`6.5x` with afterburner streaks), `"supersonic"` (`16x` Mach cone + vapor ring). Updating this attribute adjusts active flybys in real time. |
 | `santa-scale` | `"1"` | Visual scale multiplier (`0.45` to `2.2`) for the sleigh convoy. |
 | `santa-message` | `""` | Optional callout badge text floating above the sleigh (for example `"Ho ho ho!"`). |
 | `z-index` | `"9990"` | CSS `z-index` for the fixed canvas overlay. |

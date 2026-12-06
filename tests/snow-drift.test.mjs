@@ -199,11 +199,11 @@ test("relaxRange smooths narrow spikes symmetrically without left/right directio
 });
 
 test("Santa sleigh convoy spawns valid trajectories, gallops across viewport, and trails stardust", () => {
-  assert.equal(parseSantaSpeed("chill"), 0.5);
-  assert.equal(parseSantaSpeed("turbo"), 2.8);
-  assert.equal(parseSantaSpeed("supersonic"), 4.5);
+  assert.equal(parseSantaSpeed("chill"), 0.4);
+  assert.equal(parseSantaSpeed("turbo"), 6.5);
+  assert.equal(parseSantaSpeed("supersonic"), 16);
   assert.equal(parseSantaSpeed("2.25"), 2.25);
-  assert.equal(parseSantaSpeed("99"), 6);
+  assert.equal(parseSantaSpeed("99"), 25);
   assert.equal(parseSantaSpeed("0.01"), 0.2);
 
   const dust = [];

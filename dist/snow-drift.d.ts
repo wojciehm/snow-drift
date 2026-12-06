@@ -49,6 +49,7 @@ export declare class SnowDriftElement extends HTMLElement {
 
   mode: SnowDriftMode;
   readonly active: boolean;
+  readonly santaFlying: boolean;
 
   cycleMode(): SnowDriftMode;
   clearDrifts(): void;

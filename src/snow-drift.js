@@ -298,6 +298,7 @@ export class SnowDriftElement extends BaseElement {
           this._santaFlight.vx =
             this._santaFlight.dir * this._santaFlight.baseSpeed * nextMult;
         }
+        this._scheduleNextSanta(false);
         break;
       default:
         break;
@@ -318,6 +319,10 @@ export class SnowDriftElement extends BaseElement {
 
   get active() {
     return this._currentMode !== "off";
+  }
+
+  get santaFlying() {
+    return Boolean(this._santaFlight && !this._santaFlight.done);
   }
 
   cycleMode() {
@@ -638,15 +643,18 @@ export class SnowDriftElement extends BaseElement {
       return;
     }
     const defaultSec = mode === "frequent" ? 11 : 28;
-    const intervalSec = parseNumAttr(
-      this.getAttribute("santa-interval"),
-      defaultSec,
-      0,
-      600
-    );
+    const rawInterval = this.getAttribute("santa-interval");
+    let intervalSec = parseNumAttr(rawInterval, defaultSec, 0, 600);
     if (intervalSec <= 0) {
       this._nextSantaFrame = Infinity;
       return;
+    }
+    // In frequent mode without an explicit interval override, high-speed presets fly by more often
+    if (mode === "frequent" && rawInterval === null) {
+      const spd = parseSantaSpeed(this.getAttribute("santa-speed"), 1);
+      if (spd > 1.5) {
+        intervalSec = Math.max(2.6, intervalSec / Math.min(3.8, Math.sqrt(spd)));
+      }
     }
     const waitSec = initialSoon
       ? Math.min(intervalSec, 3.2 + Math.random() * 3.5)
@@ -1370,23 +1378,27 @@ export class SnowDriftElement extends BaseElement {
       this.flySanta();
     }
     if (this._santaFlight) {
-      const stillFlying = stepSantaFlight(this._santaFlight, this._santaDust, 220);
+      const stillFlying = stepSantaFlight(this._santaFlight, this._santaDust, 280);
       if (!stillFlying) {
         this._santaFlight = null;
         this._scheduleNextSanta(false);
-      } else if (this._avalanchesEnabled && this._frameCounter % 10 === 0) {
-        // Low-altitude sleigh flyby can nudge snow-heavy roofs into an avalanche
+      } else if (this._avalanchesEnabled && (this._santaFlight.speedMult >= 5 || this._frameCounter % 8 === 0)) {
+        // Low-altitude or supersonic sleigh flyby can shake snow-heavy roofs into an avalanche
         const sf = this._santaFlight;
+        const segMinX = Math.min(sf.prevX ?? sf.x, sf.x) - 36;
+        const segMaxX = Math.max(sf.prevX ?? sf.x, sf.x) + 36;
+        const reachY = (sf.speedMult >= 10 ? 105 : 56) * sf.scale;
         for (let s = 0; s < this._visibleSurfaces.length; s++) {
           const surf = this._visibleSurfaces[s];
           if (this._frameCounter < surf.cooldownUntil) continue;
           if (
-            sf.x >= surf.left - 30 &&
-            sf.x <= surf.right + 30 &&
-            sf.y >= surf.top - 56 * sf.scale &&
-            sf.y <= surf.top + 12
+            segMaxX >= surf.left &&
+            segMinX <= surf.right &&
+            sf.y >= surf.top - reachY &&
+            sf.y <= surf.top + 18
           ) {
-            if (this._surfaceMaxSnow(surf) > surf.maxH * 0.58) {
+            const thresh = sf.speedMult >= 10 ? 0.35 : 0.58;
+            if (this._surfaceMaxSnow(surf) > surf.maxH * thresh) {
               const mid = Math.round((surf.minBin + surf.maxBin) * 0.5);
               this._runAvalancheOnSurface(surf, mid);
             }
@@ -1460,19 +1472,20 @@ export class SnowDriftElement extends BaseElement {
       f.y += f.vy * cfg.speedMult;
       f.x += f.vx + this._windCurrent * f.windSens + Math.sin(f.phase) * 0.35;
 
-      // Sleigh aerodynamic slipstream wake
+      // Sleigh aerodynamic slipstream & supersonic blast wave
       if (sfActive) {
         const relX = (f.x - sfActive.x) * sfActive.dir;
         const relY = f.y - sfActive.y;
-        const spanFwd = (58 + sfActive.reindeer * 32) * sfActive.scale;
-        const spanBack = (sfActive.elves >= 3 ? 96 : 48) * sfActive.scale;
-        if (
-          relX > -spanBack &&
-          relX < spanFwd &&
-          Math.abs(relY) < 34 * sfActive.scale
-        ) {
-          f.x += sfActive.vx * 0.38;
-          f.y += (relY < 0 ? -1.15 : 1.15) * (1 - Math.abs(relY) / (34 * sfActive.scale));
+        const spanFwd = (62 + sfActive.reindeer * 32) * sfActive.scale;
+        const spanBack =
+          ((sfActive.elves >= 3 ? 96 : 48) + Math.abs(sfActive.vx) * 2.2) *
+          sfActive.scale;
+        const wakeH = (34 + Math.min(72, sfActive.speedMult * 4.2)) * sfActive.scale;
+        if (relX > -spanBack && relX < spanFwd && Math.abs(relY) < wakeH) {
+          const falloff = 1 - Math.abs(relY) / wakeH;
+          f.x += sfActive.vx * (0.36 + Math.min(0.45, sfActive.speedMult * 0.03)) * falloff;
+          const pushY = 1.15 + Math.min(5.5, sfActive.speedMult * 0.32);
+          f.y += (relY < 0 ? -pushY : pushY) * falloff;
         }
       }
 

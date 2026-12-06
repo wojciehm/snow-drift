@@ -81,7 +81,7 @@ Omit `controls` and add `data-snow-drift-toggle` (plus optional `data-snow-drift
 - `santa-interval`: seconds between automatic flybys (`0` for manual `flySanta()` only)
 - `santa-reindeer`: `"1"`..`"9"` (default `"3"`, led by Rudolph with glowing red nose)
 - `santa-elves`: `"0"`..`"5"` (default `"2"`; `>= 3` attaches a towed wooden mini-toboggan)
-- `santa-speed`: `"0.2"`..`"6"` or preset `"chill"` (`0.5`), `"cozy"` (`0.75`), `"normal"` (`1`), `"fast"` (`1.75`), `"turbo"` (`2.8`), `"supersonic"` (`4.5`) (default `"1"`, updates active flybys live)
+- `santa-speed`: `"0.2"`..`"25"` or preset `"chill"` (`0.4`), `"cozy"` (`0.7`), `"normal"` (`1`), `"fast"` (`2.5`), `"turbo"` (`6.5`), `"supersonic"` (`16` Mach cone) (default `"1"`, updates active flybys live)
 - `santa-scale`: `"0.45"`..`"2.2"` (default `"1"`)
 - `santa-message`: floating greeting banner text above Santa (e.g. `"Ho ho ho!"`)
 - `z-index`: overlay CSS z-index (default `"9990"`)

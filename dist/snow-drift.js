@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v1.1.1 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v1.1.2 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 
 // src/physics.js
 var BIN_PX = 5;
@@ -256,13 +256,13 @@ function shearAvalanche(surf, peakIdx, windCurrent = 0, binPx = BIN_PX, chunkBud
 
 // src/santa.js
 var SANTA_SPEED_PRESETS = {
-  slow: 0.5,
-  chill: 0.5,
-  cozy: 0.75,
+  slow: 0.4,
+  chill: 0.4,
+  cozy: 0.7,
   normal: 1,
-  fast: 1.75,
-  turbo: 2.8,
-  supersonic: 4.5
+  fast: 2.5,
+  turbo: 6.5,
+  supersonic: 16
 };
 function parseSantaSpeed(val, fallback = 1) {
   if (val === null || val === void 0 || val === "") return fallback;
@@ -272,7 +272,7 @@ function parseSantaSpeed(val, fallback = 1) {
   }
   const n = parseFloat(clean);
   if (!Number.isFinite(n)) return fallback;
-  return Math.max(0.2, Math.min(6, n));
+  return Math.max(0.2, Math.min(25, n));
 }
 function clampSantaInt(val, fallback, min, max) {
   const n = parseInt(val, 10);
@@ -320,14 +320,18 @@ function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.random) {
     done: false
   };
 }
-function stepSantaFlight(flight, dustList, maxDust = 220, rng = Math.random) {
+function stepSantaFlight(flight, dustList, maxDust = 280, rng = Math.random) {
   if (!flight || flight.done) return false;
+  const prevX = flight.x;
   const prevY = flight.y;
+  flight.prevX = prevX;
   flight.tick++;
   flight.x += flight.vx;
-  flight.gallopPhase += 0.21 * Math.max(0.75, Math.abs(flight.vx) / 2.6);
+  const spdRatio = Math.max(0.5, Math.abs(flight.vx) / 2.7);
+  flight.gallopPhase += 0.21 * Math.min(3.6, Math.pow(spdRatio, 0.72));
   const distTraveled = (flight.x - flight.startX) * flight.dir;
-  flight.y = flight.baseY + Math.sin(distTraveled * flight.waveFreq + flight.wavePhase) * flight.waveAmp + distTraveled * flight.climbSlope * 0.18;
+  const ampDamp = flight.speedMult >= 5 ? 0.38 : 1;
+  flight.y = flight.baseY + Math.sin(distTraveled * flight.waveFreq + flight.wavePhase) * flight.waveAmp * ampDamp + distTraveled * flight.climbSlope * 0.14 * ampDamp;
   flight.vy = flight.y - prevY;
   if (flight.dir === 1 && flight.x > flight.endX || flight.dir === -1 && flight.x < flight.endX) {
     flight.done = true;
@@ -353,7 +357,25 @@ function stepSantaFlight(flight, dustList, maxDust = 220, rng = Math.random) {
         twinkle: rng() * Math.PI * 2
       });
     };
-    emitLocal(-28, 14, true);
+    const burstCount = flight.speedMult >= 10 ? 4 : flight.speedMult >= 4 ? 2 : 1;
+    for (let b = 0; b < burstCount; b++) {
+      const interp = burstCount > 1 ? b / burstCount : 0;
+      const baseX = flight.x - (flight.x - prevX) * interp;
+      const wx = baseX + (-28 * cosP - 14 * sinP) * s * flight.dir;
+      const wy = flight.y + (-28 * sinP + 14 * cosP) * s;
+      if (dustList.length < maxDust) {
+        dustList.push({
+          x: wx + (-2 + rng() * 4),
+          y: wy + (-2 + rng() * 4),
+          vx: -flight.vx * (0.08 + rng() * 0.1) + (-0.25 + rng() * 0.5),
+          vy: -0.25 + rng() * 0.65,
+          r: (1.1 + rng() * 1.9) * Math.min(1.35, s),
+          alpha: 0.9,
+          warm: b % 2 === 0,
+          twinkle: rng() * Math.PI * 2
+        });
+      }
+    }
     if (flight.tick % 2 === 0) {
       const deerIdx = Math.floor(rng() * flight.reindeer);
       emitLocal(52 + deerIdx * 32, 11, rng() < 0.65);
@@ -708,6 +730,46 @@ function drawSantaFlight(ctx, flight, isDark) {
   ctx.beginPath();
   ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
   ctx.fill();
+  if (flight.speedMult >= 4) {
+    const streakLen = Math.min(150, 26 + flight.speedMult * 7.5);
+    const tailAnchor = flight.elves >= 3 ? -92 : -40;
+    const streakGrad = ctx.createLinearGradient(tailAnchor, 0, tailAnchor - streakLen, 0);
+    streakGrad.addColorStop(0, isDark ? "rgba(253, 224, 71, 0.85)" : "rgba(234, 88, 12, 0.8)");
+    streakGrad.addColorStop(0.45, isDark ? "rgba(56, 189, 248, 0.55)" : "rgba(2, 132, 199, 0.5)");
+    streakGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+    ctx.strokeStyle = streakGrad;
+    ctx.lineCap = "round";
+    ctx.lineWidth = flight.speedMult >= 10 ? 2.6 : 1.7;
+    ctx.beginPath();
+    ctx.moveTo(tailAnchor, 13.5);
+    ctx.lineTo(tailAnchor - streakLen, 13.5);
+    ctx.moveTo(-34, -4);
+    ctx.lineTo(-34 - streakLen * 0.75, -4);
+    ctx.stroke();
+  }
+  if (flight.speedMult >= 10 && deerCoords.length > 0) {
+    const lead = deerCoords[deerCoords.length - 1];
+    const noseX = lead.rx + 21;
+    const noseY = lead.ry - 11;
+    const coneLen = 68 + flight.reindeer * 28;
+    const pulse = 0.85 + 0.15 * Math.sin(flight.tick * 0.9);
+    ctx.strokeStyle = isDark ? `rgba(224, 242, 254, ${(0.55 * pulse).toFixed(2)})` : `rgba(14, 116, 144, ${(0.45 * pulse).toFixed(2)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(noseX - 18, noseY + 4, 6.5, 22 * pulse, 0.12, 0, Math.PI * 2);
+    ctx.stroke();
+    const coneGrad = ctx.createLinearGradient(noseX, noseY, noseX - coneLen, noseY);
+    coneGrad.addColorStop(0, isDark ? "rgba(186, 230, 253, 0.78)" : "rgba(2, 132, 199, 0.65)");
+    coneGrad.addColorStop(1, "rgba(186, 230, 253, 0)");
+    ctx.strokeStyle = coneGrad;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(noseX + 3, noseY);
+    ctx.lineTo(noseX - coneLen, noseY - 46);
+    ctx.moveTo(noseX + 3, noseY);
+    ctx.lineTo(noseX - coneLen, noseY + 52);
+    ctx.stroke();
+  }
   ctx.restore();
   if (flight.message && flight.message.trim() && flight.message !== "none") {
     ctx.save();
@@ -982,6 +1044,7 @@ var SnowDriftElement = class extends BaseElement {
           this._santaFlight.speedMult = nextMult;
           this._santaFlight.vx = this._santaFlight.dir * this._santaFlight.baseSpeed * nextMult;
         }
+        this._scheduleNextSanta(false);
         break;
       default:
         break;
@@ -998,6 +1061,9 @@ var SnowDriftElement = class extends BaseElement {
   }
   get active() {
     return this._currentMode !== "off";
+  }
+  get santaFlying() {
+    return Boolean(this._santaFlight && !this._santaFlight.done);
   }
   cycleMode() {
     const idx = MODES.indexOf(this._currentMode);
@@ -1272,15 +1338,17 @@ var SnowDriftElement = class extends BaseElement {
       return;
     }
     const defaultSec = mode === "frequent" ? 11 : 28;
-    const intervalSec = parseNumAttr(
-      this.getAttribute("santa-interval"),
-      defaultSec,
-      0,
-      600
-    );
+    const rawInterval = this.getAttribute("santa-interval");
+    let intervalSec = parseNumAttr(rawInterval, defaultSec, 0, 600);
     if (intervalSec <= 0) {
       this._nextSantaFrame = Infinity;
       return;
+    }
+    if (mode === "frequent" && rawInterval === null) {
+      const spd = parseSantaSpeed(this.getAttribute("santa-speed"), 1);
+      if (spd > 1.5) {
+        intervalSec = Math.max(2.6, intervalSec / Math.min(3.8, Math.sqrt(spd)));
+      }
     }
     const waitSec = initialSoon ? Math.min(intervalSec, 3.2 + Math.random() * 3.5) : intervalSec * (0.75 + Math.random() * 0.5);
     this._nextSantaFrame = this._frameCounter + Math.round(waitSec * 60);
@@ -1885,17 +1953,21 @@ var SnowDriftElement = class extends BaseElement {
       this.flySanta();
     }
     if (this._santaFlight) {
-      const stillFlying = stepSantaFlight(this._santaFlight, this._santaDust, 220);
+      const stillFlying = stepSantaFlight(this._santaFlight, this._santaDust, 280);
       if (!stillFlying) {
         this._santaFlight = null;
         this._scheduleNextSanta(false);
-      } else if (this._avalanchesEnabled && this._frameCounter % 10 === 0) {
+      } else if (this._avalanchesEnabled && (this._santaFlight.speedMult >= 5 || this._frameCounter % 8 === 0)) {
         const sf = this._santaFlight;
+        const segMinX = Math.min(sf.prevX ?? sf.x, sf.x) - 36;
+        const segMaxX = Math.max(sf.prevX ?? sf.x, sf.x) + 36;
+        const reachY = (sf.speedMult >= 10 ? 105 : 56) * sf.scale;
         for (let s = 0; s < this._visibleSurfaces.length; s++) {
           const surf = this._visibleSurfaces[s];
           if (this._frameCounter < surf.cooldownUntil) continue;
-          if (sf.x >= surf.left - 30 && sf.x <= surf.right + 30 && sf.y >= surf.top - 56 * sf.scale && sf.y <= surf.top + 12) {
-            if (this._surfaceMaxSnow(surf) > surf.maxH * 0.58) {
+          if (segMaxX >= surf.left && segMinX <= surf.right && sf.y >= surf.top - reachY && sf.y <= surf.top + 18) {
+            const thresh = sf.speedMult >= 10 ? 0.35 : 0.58;
+            if (this._surfaceMaxSnow(surf) > surf.maxH * thresh) {
               const mid = Math.round((surf.minBin + surf.maxBin) * 0.5);
               this._runAvalancheOnSurface(surf, mid);
             }
@@ -1959,11 +2031,14 @@ var SnowDriftElement = class extends BaseElement {
       if (sfActive) {
         const relX = (f.x - sfActive.x) * sfActive.dir;
         const relY = f.y - sfActive.y;
-        const spanFwd = (58 + sfActive.reindeer * 32) * sfActive.scale;
-        const spanBack = (sfActive.elves >= 3 ? 96 : 48) * sfActive.scale;
-        if (relX > -spanBack && relX < spanFwd && Math.abs(relY) < 34 * sfActive.scale) {
-          f.x += sfActive.vx * 0.38;
-          f.y += (relY < 0 ? -1.15 : 1.15) * (1 - Math.abs(relY) / (34 * sfActive.scale));
+        const spanFwd = (62 + sfActive.reindeer * 32) * sfActive.scale;
+        const spanBack = ((sfActive.elves >= 3 ? 96 : 48) + Math.abs(sfActive.vx) * 2.2) * sfActive.scale;
+        const wakeH = (34 + Math.min(72, sfActive.speedMult * 4.2)) * sfActive.scale;
+        if (relX > -spanBack && relX < spanFwd && Math.abs(relY) < wakeH) {
+          const falloff = 1 - Math.abs(relY) / wakeH;
+          f.x += sfActive.vx * (0.36 + Math.min(0.45, sfActive.speedMult * 0.03)) * falloff;
+          const pushY = 1.15 + Math.min(5.5, sfActive.speedMult * 0.32);
+          f.y += (relY < 0 ? -pushY : pushY) * falloff;
         }
       }
       if (interactive) {
