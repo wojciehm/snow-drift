@@ -64,10 +64,12 @@ Omit `controls` and add `data-snow-drift-toggle` (plus optional `data-snow-drift
 ## Attributes Reference
 
 - `mode`: `"normal"` (default) | `"blizzard"` | `"light"` | `"off"`
+- `flake-style`: `"mixed"` (default: 6-arm dendrites, hex star plates, sparkles, bokeh, dots) | `"crystals"` | `"soft"` | `"dots"`
 - `surfaces`: CSS selector for cards, containers, pills, and circular avatars (`border-radius: 50%` automatically renders a circular `sqrt(R^2 - x^2)` snow cap)
 - `text-surfaces`: CSS selector for headings where snow follows per-word glyph contours
 - `floor`: `"true"` (default) | `"false"`
-- `bury`: `"blizzard"` (default, uncapped floor drift in Blizzard) | `"true"` | `"false"`
+- `bury`: `"blizzard"` (default) | `"always"` | `"off"` (failsafe switch preventing page burial when `"off"`)
+- `max-floor-height`: hard ceiling for floor snowbank height in `px`, `%`, or `vh` (e.g. `"50vh"`, `"25%"`, `"64px"`, `"100vh"`)
 - `avalanches`: `"true"` (default) | `"false"`
 - `interactive`: `"true"` (default, cursor flake repulsion + snowplow carving) | `"false"`
 - `controls`: boolean attribute rendering the built-in Shadow DOM toggle pill

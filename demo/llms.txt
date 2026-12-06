@@ -47,10 +47,12 @@ import "@wojcieh/snow-drift";
 ## HTML Attributes
 
 - `mode`: `"normal"` | `"blizzard"` | `"light"` | `"off"` (default `"normal"`)
+- `flake-style`: `"mixed"` (default: 6-arm dendrites, hex star plates, sparkles, bokeh, dots) | `"crystals"` | `"soft"` | `"dots"`
 - `surfaces`: CSS selector for cards, pills, and avatars (`border-radius: 50%` automatically computes `sqrt(R^2 - x^2)` curved caps)
 - `text-surfaces`: CSS selector for headings where snow settles along word ascender/x-height contours
 - `floor`: `"true"` | `"false"` (default `"true"`)
-- `bury`: `"blizzard"` | `"true"` | `"false"` (default `"blizzard"`, uncapped viewport drift during Blizzard)
+- `bury`: `"blizzard"` (default) | `"always"` | `"off"` (failsafe: never bury page when `"off"`)
+- `max-floor-height`: hard ceiling for floor snowbank height (`"64px"`, `"25vh"`, `"50%"`, `"75vh"`, `"100vh"`)
 - `avalanches`: `"true"` | `"false"` (default `"true"`)
 - `interactive`: `"true"` | `"false"` (default `"true"`, cursor flake repulsion and snowplow carving)
 - `controls`: boolean attribute for built-in Shadow DOM floating toggle pill

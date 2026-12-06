@@ -5,12 +5,12 @@
   <a href="https://wojciehm.github.io/snow-drift/"><img src="https://img.shields.io/badge/Live_Playground-Demo-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Playground" /></a>
   <a href="https://github.com/wojciehm/snow-drift/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wojciehm/snow-drift/ci.yml?branch=main&style=for-the-badge&logo=github&label=Tests" alt="CI Tests" /></a>
   <a href="https://github.com/wojciehm/snow-drift/releases"><img src="https://img.shields.io/github/v/release/wojciehm/snow-drift?style=for-the-badge&logo=github" alt="GitHub Release" /></a>
-  <img src="https://img.shields.io/badge/Size-13.2_KB_brotli-0284c7?style=for-the-badge" alt="13.2 KB brotli" />
+  <img src="https://img.shields.io/badge/Size-16.5_KB_brotli-0284c7?style=for-the-badge" alt="16.5 KB brotli" />
   <img src="https://img.shields.io/badge/Dependencies-0-16a34a?style=for-the-badge" alt="Zero Dependencies" />
   <a href="LICENSE"><img src="https://img.shields.io/github/license/wojciehm/snow-drift?style=for-the-badge" alt="MIT License" /></a>
 </p>
 
-Zero-dependency **`<snow-drift>` Web Component** (`13.2 KB` brotli / `14.8 KB` gzip) that brings physical winter snowfall, 1D heightmap snowbanks, and an optional procedural **Santa sleigh convoy** (galloping reindeer, Rudolph, elves, towed toboggan, and stardust wake) to real DOM elements. Drop a single HTML tag into Hugo, Astro, WordPress, Ghost, React, Vue, Next.js, or plain HTML.
+Zero-dependency **`<snow-drift>` Web Component** (`16.5 KB` brotli / `18.5 KB` gzip) that brings physical winter snowfall, multi-crystal ice sprites, 1D heightmap snowbanks, and an optional procedural **Santa sleigh convoy** (galloping reindeer, Rudolph, elves, towed toboggan, falling wrapped presents, and stardust wake) to real DOM elements. Drop a single HTML tag into Hugo, Astro, WordPress, Ghost, React, Vue, Next.js, or plain HTML.
 
 <p align="center">
   <a href="https://wojciehm.github.io/snow-drift/">
@@ -106,10 +106,12 @@ Omit `controls` if you want to use your own site button instead of the built-in 
 | Attribute | Default | Description |
 | :--- | :--- | :--- |
 | `mode` | `"normal"` | Initial weather preset: `"normal"`, `"blizzard"`, `"light"`, or `"off"`. Overridden by saved `localStorage` preference when `storage-key` is enabled. |
+| `flake-style` | `"mixed"` | Snowflake morphology: `"mixed"` (natural blend of 6-arm dendrites, hex star plates, frost sparkles, soft bokeh, and powder), `"crystals"`, `"soft"`, or `"dots"`. |
 | `surfaces` | `""` | CSS selector for cards, containers, pills, and avatars where snowdrifts accumulate. |
 | `text-surfaces` | `""` | CSS selector for headings or badges where snow settles along per-word glyph contours. |
 | `floor` | `"true"` | Accumulate a snowbank along the bottom edge of the viewport (`"true"` or `"false"`). |
-| `bury` | `"blizzard"` | Allow the floor snowbank to grow uncapped and bury the viewport: `"blizzard"` (only during Blizzard mode), `"true"` (always), or `"false"` (capped at ~68px). |
+| `bury` | `"blizzard"` | Failsafe switch controlling whether the floor snowbank can bury the page: `"blizzard"` (only during Blizzard mode), `"always"` / `"true"` (in all modes), or `"off"` / `"false"` (never bury, stays at a safe ~64px footer trim). |
+| `max-floor-height` | `"100vh"` | Hard ceiling for how high floor snowdrifts can grow when `bury` is active (`px`, `%`, or `vh`, for example `"50vh"`, `"35%"`, `"120px"`, or `"100vh"`). |
 | `avalanches` | `"true"` | Enable automatic wind and overload slab avalanches (`"true"` or `"false"`). |
 | `interactive` | `"true"` | Enable pointer flake repulsion and cursor snowbank brushing (`"true"` or `"false"`). |
 | `controls` | *unset* | Boolean attribute. Renders the built-in floating toggle pill inside Shadow DOM. |
@@ -120,11 +122,12 @@ Omit `controls` if you want to use your own site button instead of the built-in 
 | `wind` | `"1"` | Multiplier (`0` to `4`) applied to wind gust intensity. |
 | `preseed` | *unset* | Optional fraction (`0.05` to `1`, e.g. `preseed="0.5"`) to pre-populate snowdrifts immediately on load. |
 | `santa` | *unset* | Enable periodic Santa sleigh flybys: boolean `santa` / `"on"` (every ~28s), `"frequent"` (every ~11s), or `"off"`. |
-| `santa-interval` | `"28"` | Average seconds between automatic Santa flybys (`0` disables automatic timer for manual `flySanta()` control). |
+| `santa-interval` | `"28"` | Seconds between automatic Santa flybys (`"0.6"`..`"3600"`, `"0"`/`"manual"` disables timer) or preset: `"nonstop"` (`0.6s`), `"often"` (`5s`), `"frequent"` (`8s`), `"normal"` (`18s`), `"chill"` (`35s`), `"rare"` (`60s`), `"epic"` (`180s`). |
 | `santa-reindeer` | `"3"` | Number of galloping reindeer pulling the sleigh (`1` to `9`, with Rudolph always in the lead). |
 | `santa-elves` | `"2"` | Number of elves riding along (`0` to `5`; setting `3` or more attaches a towed wooden mini-toboggan behind the sleigh). |
 | `santa-speed` | `"1"` | Flight speed multiplier (`0.2` to `25`, e.g. `"0.4"`, `"12"`) or preset name: `"slow"` / `"chill"` (`0.4x`), `"cozy"` (`0.7x`), `"normal"` (`1x`), `"fast"` (`2.5x`), `"turbo"` (`6.5x` with afterburner streaks), `"supersonic"` (`16x` Mach cone + vapor ring). Updating this attribute adjusts active flybys in real time. |
 | `santa-scale` | `"1"` | Visual scale multiplier (`0.45` to `2.2`) for the sleigh convoy. |
+| `santa-gifts` | `"normal"` | Wrapped presents tossed from the sleigh that land on DOM snowbanks and pop into golden stardust on cursor hover: `"normal"` (`2-3` per flyby), `"rain"` (`7-10`), `"rare"` (`0-1`), or `"off"`. |
 | `santa-message` | `""` | Optional callout badge text floating above the sleigh (for example `"Ho ho ho!"`). |
 | `z-index` | `"9990"` | CSS `z-index` for the fixed canvas overlay. |
 | `storage-key` | `"snow-drift-mode"` | `localStorage` key used to persist user mode selection. Pass `"none"` to disable persistence. |
@@ -166,8 +169,12 @@ snow.flySanta({
   elves: 4,
   direction: "right",
   scale: 1.15,
+  gifts: "rain",
   message: "Ho ho ho!",
 });
+
+// Drop a wrapped present immediately from the sleigh or sky
+snow.dropGift({ wake: true });
 
 // Clear all accumulated drifts immediately
 snow.clearDrifts();

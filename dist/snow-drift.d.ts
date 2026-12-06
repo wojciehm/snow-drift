@@ -1,4 +1,6 @@
 export type SnowDriftMode = "normal" | "blizzard" | "light" | "off";
+export type SnowDriftFlakeStyle = "mixed" | "crystals" | "soft" | "dots";
+export type SnowDriftGiftMode = "normal" | "rare" | "rain" | "off";
 export type SnowDriftTheme = "auto" | "dark" | "light";
 export type SnowDriftSurfaceShape = "flat" | "pill" | "circle" | "text";
 export type SnowDriftControlsPosition =
@@ -31,6 +33,7 @@ export interface SnowDriftSantaOptions {
   elves?: number;
   speed?: number | SnowDriftSantaSpeedPreset;
   scale?: number;
+  gifts?: SnowDriftGiftMode;
   direction?: "left" | "right";
   message?: string;
   altitude?: number;
@@ -42,6 +45,13 @@ export interface SnowDriftSantaEventDetail {
   direction: "left" | "right";
   reindeer: number;
   elves: number;
+}
+
+export interface SnowDriftGiftEventDetail {
+  action: "landed" | "unwrapped";
+  element?: HTMLElement | null;
+  x: number;
+  y: number;
 }
 
 export declare class SnowDriftElement extends HTMLElement {
@@ -56,6 +66,7 @@ export declare class SnowDriftElement extends HTMLElement {
   seedDrifts(fraction?: number): void;
   triggerAvalanche(target?: HTMLElement | "all" | { all?: boolean }): number;
   flySanta(options?: SnowDriftSantaOptions): object | null;
+  dropGift(options?: { x?: number; y?: number; wake?: boolean }): object | null;
   refresh(): void;
 }
 
@@ -71,13 +82,23 @@ export declare function parseBorderRadiusPx(
   rawValue: string,
   referenceSize: number
 ): number;
+export declare function parseFloorHeightCap(
+  rawVal: string | number | null | undefined,
+  viewportH: number,
+  buryActive?: boolean
+): number;
 export declare function parseSantaSpeed(
+  val: string | number | null | undefined,
+  fallback?: number
+): number;
+export declare function parseSantaInterval(
   val: string | number | null | undefined,
   fallback?: number
 ): number;
 
 export declare const BIN_PX: number;
 export declare const MODES: readonly SnowDriftMode[];
+export declare const FLAKE_STYLES: readonly SnowDriftFlakeStyle[];
 
 declare global {
   interface HTMLElementTagNameMap {
@@ -88,5 +109,6 @@ declare global {
     "snow-drift:change": CustomEvent<SnowDriftChangeEventDetail>;
     "snow-drift:avalanche": CustomEvent<SnowDriftAvalancheEventDetail>;
     "snow-drift:santa": CustomEvent<SnowDriftSantaEventDetail>;
+    "snow-drift:gift": CustomEvent<SnowDriftGiftEventDetail>;
   }
 }

@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v1.1.2 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v1.2.0 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 
 // src/physics.js
 var BIN_PX = 5;
@@ -48,6 +48,29 @@ function parseBorderRadiusPx(rawValue, referenceSize) {
     return num / 100 * Math.max(0, referenceSize);
   }
   return num;
+}
+function parseFloorHeightCap(rawVal, viewportH, buryActive = false) {
+  const safeH = Math.max(120, Number(viewportH) || 720);
+  const defaultLow = Math.min(68, Math.max(30, safeH * 0.075));
+  const fallback = buryActive ? safeH : defaultLow;
+  if (rawVal === null || rawVal === void 0 || String(rawVal).trim() === "") {
+    return fallback;
+  }
+  const clean = String(rawVal).trim().toLowerCase();
+  if (clean === "full" || clean === "unlimited" || clean === "max") {
+    return buryActive ? safeH : defaultLow;
+  }
+  if (clean === "none" || clean === "0") return 0;
+  const num = parseFloat(clean);
+  if (!Number.isFinite(num) || num < 0) return fallback;
+  let px;
+  if (clean.endsWith("vh") || clean.endsWith("%")) {
+    px = num / 100 * safeH;
+  } else {
+    px = num;
+  }
+  const clamped = Math.max(0, Math.min(safeH, px));
+  return buryActive ? clamped : Math.min(defaultLow, clamped);
 }
 function classifySurfaceShape(width, height, topLeftRadiusPx, topRightRadiusPx, explicitShape = "") {
   const clean = String(explicitShape || "").trim().toLowerCase();
@@ -264,6 +287,26 @@ var SANTA_SPEED_PRESETS = {
   turbo: 6.5,
   supersonic: 16
 };
+var SANTA_INTERVAL_PRESETS = {
+  nonstop: 0.6,
+  continuous: 0.6,
+  often: 5,
+  frequent: 8,
+  normal: 18,
+  chill: 35,
+  rare: 60,
+  epic: 180,
+  manual: 0,
+  off: 0,
+  never: 0
+};
+var GIFT_PALETTES = [
+  { box: "#dc2626", lid: "#ef4444", ribbon: "#fde047" },
+  { box: "#0284c7", lid: "#38bdf8", ribbon: "#f8fafc" },
+  { box: "#15803d", lid: "#22c55e", ribbon: "#ef4444" },
+  { box: "#7c3aed", lid: "#a78bfa", ribbon: "#fde047" },
+  { box: "#d97706", lid: "#f59e0b", ribbon: "#fef08a" }
+];
 function parseSantaSpeed(val, fallback = 1) {
   if (val === null || val === void 0 || val === "") return fallback;
   const clean = String(val).trim().toLowerCase();
@@ -273,6 +316,29 @@ function parseSantaSpeed(val, fallback = 1) {
   const n = parseFloat(clean);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(0.2, Math.min(25, n));
+}
+function parseSantaInterval(val, fallback = 24) {
+  if (val === null || val === void 0 || val === "") return fallback;
+  const clean = String(val).trim().toLowerCase();
+  if (SANTA_INTERVAL_PRESETS[clean] !== void 0) {
+    return SANTA_INTERVAL_PRESETS[clean];
+  }
+  const n = parseFloat(clean);
+  if (!Number.isFinite(n)) return fallback;
+  if (n <= 0) return 0;
+  return Math.max(0.4, Math.min(3600, n));
+}
+function normalizeGiftMode(val) {
+  if (val === null || val === void 0) return "normal";
+  const clean = String(val).trim().toLowerCase();
+  if (clean === "false" || clean === "0" || clean === "off" || clean === "none") {
+    return "off";
+  }
+  if (clean === "rare" || clean === "low") return "rare";
+  if (clean === "rain" || clean === "party" || clean === "lots" || clean === "frequent") {
+    return "rain";
+  }
+  return "normal";
 }
 function clampSantaInt(val, fallback, min, max) {
   const n = parseInt(val, 10);
@@ -296,8 +362,19 @@ function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.random) {
   const wavePhase = rng() * Math.PI * 2;
   const climbSlope = -0.06 + rng() * 0.12;
   const baseSpeed = 2.55 + rng() * 0.65;
+  const giftMode = normalizeGiftMode(opts.gifts);
+  const dropPoints = [];
+  if (giftMode !== "off") {
+    const count = giftMode === "rain" ? 7 + Math.floor(rng() * 4) : giftMode === "rare" ? rng() < 0.75 ? 1 : 0 : 2 + Math.floor(rng() * 2);
+    for (let i = 0; i < count; i++) {
+      const slotStart = 0.14 + 0.72 * i / Math.max(1, count);
+      const slotSpan = 0.68 / Math.max(1, count);
+      dropPoints.push(slotStart + rng() * slotSpan);
+    }
+  }
   return {
     x: startX,
+    prevX: startX,
     y: baseY,
     baseY,
     startX,
@@ -316,11 +393,36 @@ function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.random) {
     climbSlope,
     gallopPhase: rng() * Math.PI * 2,
     tick: 0,
+    giftMode,
+    dropPoints,
+    nextDropIdx: 0,
     message: opts.message !== void 0 ? String(opts.message) : "",
     done: false
   };
 }
-function stepSantaFlight(flight, dustList, maxDust = 280, rng = Math.random) {
+function createGiftObject(x, y, vx, vy, scale = 1, rng = Math.random) {
+  const pal = GIFT_PALETTES[Math.floor(rng() * GIFT_PALETTES.length)];
+  const size = (10.5 + rng() * 3.5) * Math.max(0.8, Math.min(1.35, scale));
+  return {
+    x,
+    y,
+    vx,
+    vy,
+    size,
+    rot: -0.25 + rng() * 0.5,
+    vrot: -0.045 + rng() * 0.09,
+    swayPhase: rng() * Math.PI * 2,
+    palette: pal,
+    landed: false,
+    surfaceEl: null,
+    isSticky: false,
+    localXOffset: 0,
+    restFrames: 0,
+    maxRestFrames: 950 + Math.floor(rng() * 400),
+    alpha: 1
+  };
+}
+function stepSantaFlight(flight, dustList, maxDust = 280, rng = Math.random, giftList = null, maxGifts = 28) {
   if (!flight || flight.done) return false;
   const prevX = flight.x;
   const prevY = flight.y;
@@ -336,6 +438,22 @@ function stepSantaFlight(flight, dustList, maxDust = 280, rng = Math.random) {
   if (flight.dir === 1 && flight.x > flight.endX || flight.dir === -1 && flight.x < flight.endX) {
     flight.done = true;
     return false;
+  }
+  if (giftList && flight.dropPoints && flight.nextDropIdx < flight.dropPoints.length) {
+    const totalSpan = Math.max(1, Math.abs(flight.endX - flight.startX));
+    const progress = Math.abs(flight.x - flight.startX) / totalSpan;
+    while (flight.nextDropIdx < flight.dropPoints.length && progress >= flight.dropPoints[flight.nextDropIdx]) {
+      flight.nextDropIdx++;
+      if (giftList.length < maxGifts) {
+        const sackX = flight.x - flight.dir * 23 * flight.scale;
+        const sackY = flight.y - 12 * flight.scale;
+        const tossVx = flight.vx * 0.22 + (-0.8 + rng() * 1.6);
+        const tossVy = -1.8 - rng() * 1.1;
+        giftList.push(
+          createGiftObject(sackX, sackY, tossVx, tossVy, flight.scale, rng)
+        );
+      }
+    }
   }
   if (dustList && dustList.length < maxDust) {
     const s = flight.scale;
@@ -799,6 +917,194 @@ function drawSantaFlight(ctx, flight, isDark) {
     ctx.restore();
   }
 }
+function drawSantaGifts(ctx, giftList, isDark) {
+  if (!giftList || giftList.length === 0) return;
+  for (let i = 0; i < giftList.length; i++) {
+    const g = giftList[i];
+    const sz = g.size;
+    const half = sz * 0.5;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha));
+    ctx.translate(g.x, g.y - half * 0.85);
+    ctx.rotate(g.rot);
+    if (g.landed) {
+      ctx.fillStyle = isDark ? "rgba(2, 6, 23, 0.38)" : "rgba(15, 23, 42, 0.18)";
+      ctx.beginPath();
+      ctx.ellipse(0, half + 0.8, half * 1.05, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = g.palette.box;
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(-half, -half + 1.5, sz, sz - 1.5, 2.2);
+    } else {
+      ctx.rect(-half, -half + 1.5, sz, sz - 1.5);
+    }
+    ctx.fill();
+    ctx.fillStyle = g.palette.lid;
+    ctx.fillRect(-half - 0.9, -half - 0.5, sz + 1.8, sz * 0.28);
+    ctx.fillStyle = g.palette.ribbon;
+    const ribW = Math.max(1.8, sz * 0.2);
+    ctx.fillRect(-ribW * 0.5, -half - 0.5, ribW, sz + 0.5);
+    ctx.fillRect(-half, -ribW * 0.35, sz, ribW * 0.85);
+    ctx.strokeStyle = g.palette.ribbon;
+    ctx.lineWidth = 1.55;
+    ctx.beginPath();
+    ctx.ellipse(-sz * 0.2, -half - 2.3, sz * 0.2, sz * 0.13, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(sz * 0.2, -half - 2.3, sz * 0.2, sz * 0.13, 0.35, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// src/flakes.js
+var FLAKE_STYLES = ["mixed", "crystals", "soft", "dots"];
+function normalizeFlakeStyle(val) {
+  const clean = String(val || "").trim().toLowerCase();
+  if (FLAKE_STYLES.includes(clean)) return clean;
+  return "mixed";
+}
+function pickFlakeKind(style, radius, rng = Math.random) {
+  if (style === "dots") return "dot";
+  if (style === "soft") return "soft";
+  if (style === "crystals") {
+    const roll2 = rng();
+    if (roll2 < 0.48) return "stellar";
+    if (roll2 < 0.82) return "hexplate";
+    return "sparkle";
+  }
+  if (radius < 1.55) {
+    return rng() < 0.6 ? "dot" : "soft";
+  }
+  const roll = rng();
+  if (roll < 0.3) return "stellar";
+  if (roll < 0.5) return "hexplate";
+  if (roll < 0.64) return "sparkle";
+  if (roll < 0.84) return "soft";
+  return "dot";
+}
+function makeOffscreenCanvas(sizePx) {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = sizePx;
+  c.height = sizePx;
+  return c;
+}
+function buildFlakeSpriteAtlas(isDark) {
+  if (typeof document === "undefined") return null;
+  const S = 64;
+  const half = S * 0.5;
+  const strokeMain = isDark ? "rgba(244, 250, 255, 0.96)" : "rgba(86, 132, 178, 0.95)";
+  const fillSoftInner = isDark ? "rgba(248, 252, 255, 0.95)" : "rgba(104, 148, 192, 0.92)";
+  const fillSoftMid = isDark ? "rgba(226, 240, 255, 0.48)" : "rgba(128, 168, 208, 0.45)";
+  const fillSoftOuter = isDark ? "rgba(226, 240, 255, 0)" : "rgba(128, 168, 208, 0)";
+  const stellar = makeOffscreenCanvas(S);
+  if (stellar) {
+    const g = stellar.getContext("2d");
+    g.translate(half, half);
+    g.strokeStyle = strokeMain;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    const armLen = 25;
+    for (let i = 0; i < 6; i++) {
+      g.save();
+      g.rotate(i * Math.PI / 3);
+      g.lineWidth = 2.4;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(0, -armLen);
+      g.stroke();
+      g.lineWidth = 1.9;
+      for (const [pos, len] of [
+        [10.5, 6.2],
+        [17.8, 7.4],
+        [22.2, 4]
+      ]) {
+        g.beginPath();
+        g.moveTo(-len * 0.78, -pos - len * 0.62);
+        g.lineTo(0, -pos);
+        g.lineTo(len * 0.78, -pos - len * 0.62);
+        g.stroke();
+      }
+      g.restore();
+    }
+    g.fillStyle = strokeMain;
+    g.beginPath();
+    g.arc(0, 0, 3.2, 0, Math.PI * 2);
+    g.fill();
+  }
+  const hexplate = makeOffscreenCanvas(S);
+  if (hexplate) {
+    const g = hexplate.getContext("2d");
+    g.translate(half, half);
+    g.strokeStyle = strokeMain;
+    g.lineCap = "round";
+    g.fillStyle = isDark ? "rgba(224, 242, 254, 0.28)" : "rgba(125, 172, 216, 0.28)";
+    g.lineWidth = 2.1;
+    g.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3 - Math.PI / 6;
+      const hx = Math.cos(a) * 9.5;
+      const hy = Math.sin(a) * 9.5;
+      if (i === 0) g.moveTo(hx, hy);
+      else g.lineTo(hx, hy);
+    }
+    g.closePath();
+    g.fill();
+    g.stroke();
+    for (let i = 0; i < 6; i++) {
+      g.save();
+      g.rotate(i * Math.PI / 3);
+      g.lineWidth = 2.3;
+      g.beginPath();
+      g.moveTo(0, -4);
+      g.lineTo(0, -24);
+      g.moveTo(-4.8, -16.5);
+      g.lineTo(4.8, -16.5);
+      g.stroke();
+      g.fillStyle = strokeMain;
+      g.beginPath();
+      g.arc(0, -24.5, 1.9, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+  }
+  const sparkle = makeOffscreenCanvas(S);
+  if (sparkle) {
+    const g = sparkle.getContext("2d");
+    g.translate(half, half);
+    g.strokeStyle = strokeMain;
+    g.fillStyle = strokeMain;
+    g.lineCap = "round";
+    for (let i = 0; i < 4; i++) {
+      g.save();
+      g.rotate(i * Math.PI / 4);
+      const len = i % 2 === 0 ? 23 : 13.5;
+      g.lineWidth = i % 2 === 0 ? 2.5 : 1.7;
+      g.beginPath();
+      g.moveTo(0, -len);
+      g.lineTo(0, len);
+      g.stroke();
+      g.restore();
+    }
+    g.beginPath();
+    g.arc(0, 0, 3.6, 0, Math.PI * 2);
+    g.fill();
+  }
+  const soft = makeOffscreenCanvas(S);
+  if (soft) {
+    const g = soft.getContext("2d");
+    const grad = g.createRadialGradient(half, half, 2, half, half, 26);
+    grad.addColorStop(0, fillSoftInner);
+    grad.addColorStop(0.45, fillSoftMid);
+    grad.addColorStop(1, fillSoftOuter);
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(half, half, 26, 0, Math.PI * 2);
+    g.fill();
+  }
+  return { stellar, hexplate, sparkle, soft };
+}
 
 // src/snow-drift.js
 var DEFAULT_STORAGE_KEY = "snow-drift-mode";
@@ -851,10 +1157,12 @@ var SnowDriftElement = class extends BaseElement {
   static get observedAttributes() {
     return [
       "mode",
+      "flake-style",
       "surfaces",
       "text-surfaces",
       "floor",
       "bury",
+      "max-floor-height",
       "avalanches",
       "interactive",
       "controls",
@@ -873,6 +1181,7 @@ var SnowDriftElement = class extends BaseElement {
       "santa-elves",
       "santa-speed",
       "santa-scale",
+      "santa-gifts",
       "santa-message"
     ];
   }
@@ -887,8 +1196,10 @@ var SnowDriftElement = class extends BaseElement {
     this._trackedElements = /* @__PURE__ */ new Set();
     this._flakes = [];
     this._chunks = [];
+    this._flakeAtlas = null;
     this._santaFlight = null;
     this._santaDust = [];
+    this._santaGifts = [];
     this._nextSantaFrame = 300;
     this._rafId = null;
     this._idleHandle = null;
@@ -1013,6 +1324,9 @@ var SnowDriftElement = class extends BaseElement {
           this._setModeInternal(newVal, false, false);
         }
         break;
+      case "flake-style":
+        this._reassignFlakeKinds();
+        break;
       case "z-index":
         this._syncZIndex();
         break;
@@ -1034,6 +1348,10 @@ var SnowDriftElement = class extends BaseElement {
       case "floor":
         if (!this._floorEnabled) this._bottomBins.fill(0);
         break;
+      case "bury":
+      case "max-floor-height":
+        this._enforceFloorCeiling();
+        break;
       case "santa":
       case "santa-interval":
         this._scheduleNextSanta(true);
@@ -1045,6 +1363,11 @@ var SnowDriftElement = class extends BaseElement {
           this._santaFlight.vx = this._santaFlight.dir * this._santaFlight.baseSpeed * nextMult;
         }
         this._scheduleNextSanta(false);
+        break;
+      case "santa-gifts":
+        if (newVal && normalizeGiftMode(newVal) === "off") {
+          this._santaGifts.length = 0;
+        }
         break;
       default:
         break;
@@ -1075,6 +1398,7 @@ var SnowDriftElement = class extends BaseElement {
     this._bottomBins.fill(0);
     this._chunks.length = 0;
     this._santaDust.length = 0;
+    this._santaGifts.length = 0;
     for (const el of this._trackedElements) {
       if (el && el.__snowDriftStore) {
         const store = el.__snowDriftStore;
@@ -1176,6 +1500,7 @@ var SnowDriftElement = class extends BaseElement {
       elves: options.elves !== void 0 ? options.elves : clampSantaInt(this.getAttribute("santa-elves"), 2, 0, 5),
       speed: options.speed !== void 0 ? parseSantaSpeed(options.speed, 1) : parseSantaSpeed(this.getAttribute("santa-speed"), 1),
       scale: options.scale !== void 0 ? options.scale : parseNumAttr(this.getAttribute("santa-scale"), 1, 0.45, 2.2),
+      gifts: options.gifts !== void 0 ? options.gifts : this.getAttribute("santa-gifts") ?? "normal",
       direction: options.direction,
       message: options.message !== void 0 ? options.message : this.getAttribute("santa-message") || ""
     };
@@ -1189,8 +1514,9 @@ var SnowDriftElement = class extends BaseElement {
       const totalDist = Math.abs(flight.endX - flight.startX);
       const targetSteps = Math.round(totalDist * p / Math.max(0.5, Math.abs(flight.vx)));
       for (let i = 0; i < targetSteps; i++) {
-        stepSantaFlight(flight, this._santaDust, 220);
+        stepSantaFlight(flight, this._santaDust, 280, Math.random, this._santaGifts, 28);
         if (this._santaDust.length > 0) stepSantaDust(this._santaDust, this._windCurrent);
+        if (this._santaGifts.length > 0) this._stepGifts(this._maxBottomHeight());
       }
     }
     this._santaFlight = flight;
@@ -1207,6 +1533,30 @@ var SnowDriftElement = class extends BaseElement {
       })
     );
     return flight;
+  }
+  /**
+   * Drops a wrapped present immediately (from the active sleigh if flying, or from top sky).
+   */
+  dropGift(options = {}) {
+    if (typeof window === "undefined" || !this._ctx) return null;
+    if (!this.active) {
+      if (options && options.wake) this.mode = "normal";
+      else return null;
+    }
+    if (this._w === 0) this._handleResize();
+    if (this._canvas) this._canvas.style.display = "block";
+    if (!this._rafId && typeof document !== "undefined" && !document.hidden) {
+      this._rafId = requestAnimationFrame(this._tickBound);
+    }
+    const sf = this._santaFlight && !this._santaFlight.done ? this._santaFlight : null;
+    const gx = Number.isFinite(options.x) ? Number(options.x) : sf ? sf.x - sf.dir * 22 * sf.scale : this._w * (0.15 + Math.random() * 0.7);
+    const gy = Number.isFinite(options.y) ? Number(options.y) : sf ? sf.y - 10 * sf.scale : -14;
+    const gvx = sf ? sf.vx * 0.18 + (-0.7 + Math.random() * 1.4) : -0.5 + Math.random() * 1;
+    const gvy = sf ? -1.7 - Math.random() * 0.9 : 1.2;
+    if (this._santaGifts.length >= 28) this._santaGifts.shift();
+    const gift = createGiftObject(gx, gy, gvx, gvy, sf ? sf.scale : 1.1);
+    this._santaGifts.push(gift);
+    return gift;
   }
   refresh() {
     if (typeof window === "undefined" || !this._ctx) return;
@@ -1324,6 +1674,15 @@ var SnowDriftElement = class extends BaseElement {
     if (raw === "false" || raw === "0" || raw === "never") return false;
     return this._currentMode === "blizzard";
   }
+  get _flakeStyle() {
+    return normalizeFlakeStyle(this.getAttribute("flake-style"));
+  }
+  _reassignFlakeKinds() {
+    const style = this._flakeStyle;
+    for (let i = 0; i < this._flakes.length; i++) {
+      this._flakes[i].kind = pickFlakeKind(style, this._flakes[i].r);
+    }
+  }
   get _santaMode() {
     if (!this.hasAttribute("santa")) return "off";
     const raw = (this.getAttribute("santa") || "").trim().toLowerCase();
@@ -1339,7 +1698,7 @@ var SnowDriftElement = class extends BaseElement {
     }
     const defaultSec = mode === "frequent" ? 11 : 28;
     const rawInterval = this.getAttribute("santa-interval");
-    let intervalSec = parseNumAttr(rawInterval, defaultSec, 0, 600);
+    let intervalSec = parseSantaInterval(rawInterval, defaultSec);
     if (intervalSec <= 0) {
       this._nextSantaFrame = Infinity;
       return;
@@ -1350,12 +1709,23 @@ var SnowDriftElement = class extends BaseElement {
         intervalSec = Math.max(2.6, intervalSec / Math.min(3.8, Math.sqrt(spd)));
       }
     }
-    const waitSec = initialSoon ? Math.min(intervalSec, 3.2 + Math.random() * 3.5) : intervalSec * (0.75 + Math.random() * 0.5);
-    this._nextSantaFrame = this._frameCounter + Math.round(waitSec * 60);
+    const waitSec = initialSoon ? Math.min(intervalSec, 3.2 + Math.random() * 3.5) : intervalSec <= 1.2 ? intervalSec : intervalSec * (0.75 + Math.random() * 0.5);
+    this._nextSantaFrame = this._frameCounter + Math.max(12, Math.round(waitSec * 60));
   }
   _maxBottomHeight() {
-    if (this._buryEnabled) return Math.max(68, this._h);
-    return Math.min(68, Math.max(30, this._h * 0.075));
+    return parseFloorHeightCap(
+      this.getAttribute("max-floor-height"),
+      this._h,
+      this._buryEnabled
+    );
+  }
+  _enforceFloorCeiling() {
+    const cap = this._maxBottomHeight();
+    for (let i = 0; i < this._bottomBins.length; i++) {
+      if (this._bottomBins[i] > cap) {
+        this._bottomBins[i] = cap;
+      }
+    }
   }
   _surfaceMaxSnow(surf) {
     let m = 0;
@@ -1538,6 +1908,7 @@ var SnowDriftElement = class extends BaseElement {
     if (this._builtinBtn) {
       this._builtinBtn.setAttribute("data-light", String(!this._isDark));
     }
+    this._flakeAtlas = buildFlakeSpriteAtlas(this._isDark);
   }
   _detectPageDark() {
     const docEl = document.documentElement;
@@ -1712,18 +2083,21 @@ var SnowDriftElement = class extends BaseElement {
     f.y = -8 - Math.random() * 36;
   }
   _makeFlake(active, initialSpread) {
-    const r = 1.05 + Math.random() * 2.55;
+    const r = 1.05 + Math.random() * 2.65;
     const f = {
       active,
       fg: false,
       x: 0,
       y: 0,
       r,
+      kind: pickFlakeKind(this._flakeStyle, r),
+      rot: Math.random() * Math.PI * 2,
+      spin: -0.022 + Math.random() * 0.044,
       vy: 0.52 + r * 0.34 + Math.random() * 0.55,
       vx: -0.22 + Math.random() * 0.44,
       windSens: 0.65 + (3.8 - r) * 0.28,
       phase: Math.random() * Math.PI * 2,
-      alpha: 0.28 + Math.random() * 0.54
+      alpha: 0.34 + Math.random() * 0.56
     };
     this._spawnFlakeCoords(f, initialSpread);
     return f;
@@ -1936,6 +2310,161 @@ var SnowDriftElement = class extends BaseElement {
       }
     }
   }
+  _popGift(idx) {
+    const g = this._santaGifts[idx];
+    if (!g) return;
+    this._santaGifts.splice(idx, 1);
+    for (let s = 0; s < 14 && this._santaDust.length < 300; s++) {
+      const ang = s / 14 * Math.PI * 2 + Math.random() * 0.3;
+      const spd = 1.1 + Math.random() * 2.4;
+      this._santaDust.push({
+        x: g.x,
+        y: g.y - g.size * 0.5,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 0.8,
+        r: 1.4 + Math.random() * 2,
+        alpha: 0.98,
+        warm: s % 2 === 0,
+        twinkle: Math.random() * Math.PI * 2
+      });
+    }
+    this.dispatchEvent(
+      new CustomEvent("snow-drift:gift", {
+        bubbles: true,
+        composed: true,
+        detail: { action: "unwrapped", x: g.x, y: g.y }
+      })
+    );
+  }
+  _stepGifts(maxBottomH) {
+    const floorOn = this._floorEnabled;
+    for (let i = this._santaGifts.length - 1; i >= 0; i--) {
+      const g = this._santaGifts[i];
+      if (g.landed) {
+        g.restFrames++;
+        if (g.restFrames > g.maxRestFrames) {
+          g.alpha -= 0.02;
+          if (g.alpha <= 0.02) {
+            this._santaGifts.splice(i, 1);
+            continue;
+          }
+        }
+        if (g.surfaceEl) {
+          let hostSurf = null;
+          for (let s = 0; s < this._visibleSurfaces.length; s++) {
+            if (this._visibleSurfaces[s].el === g.surfaceEl) {
+              hostSurf = this._visibleSurfaces[s];
+              break;
+            }
+          }
+          if (hostSurf) {
+            g.x = hostSurf.left + g.localXOffset;
+            const bIdx = Math.max(
+              hostSurf.minBin,
+              Math.min(hostSurf.maxBin, Math.round(g.localXOffset / BIN_PX))
+            );
+            g.y = baseSurfaceY(hostSurf, bIdx, BIN_PX) - hostSurf.bins[bIdx] + 1;
+          } else if (g.y < -80 || g.y > this._h + 120) {
+            this._santaGifts.splice(i, 1);
+            continue;
+          }
+        } else if (floorOn && this._bottomBins.length > 1) {
+          const fb = Math.max(
+            0,
+            Math.min(this._bottomBins.length - 1, Math.round(g.x / BIN_PX))
+          );
+          g.y = this._h - this._bottomBins[fb] + 1;
+        }
+        continue;
+      }
+      g.swayPhase += 0.07;
+      g.vy = Math.min(3.8, g.vy + 0.075);
+      g.vx = g.vx * 0.988 + this._windCurrent * 0.018 + Math.sin(g.swayPhase) * 0.035;
+      g.x += g.vx;
+      g.y += g.vy;
+      g.rot += g.vrot;
+      if (g.x < -40 || g.x > this._w + 40 || g.y > this._h + 40) {
+        this._santaGifts.splice(i, 1);
+        continue;
+      }
+      if (g.x >= 4 && g.x <= this._w - 4 && g.vy > 0) {
+        const gBin = Math.max(
+          0,
+          Math.min(this._bottomBins.length - 1, Math.round(g.x / BIN_PX))
+        );
+        const groundY = floorOn ? this._h - this._bottomBins[gBin] : this._h + 999;
+        let hitSurf = null;
+        for (let s = 0; s < this._visibleSurfaces.length; s++) {
+          const surf = this._visibleSurfaces[s];
+          if (surf.shape === "text") continue;
+          if (surf.top < 16 || surf.top >= groundY || surf.top > this._h - 16) continue;
+          const minX = surf.left + (surf.minBin + 2) * BIN_PX;
+          const maxX = surf.left + (surf.maxBin - 2) * BIN_PX;
+          if (g.x < minX || g.x > maxX) continue;
+          const localBin = (g.x - surf.left) / BIN_PX;
+          const bIdx = Math.max(surf.minBin, Math.min(surf.maxBin, Math.round(localBin)));
+          const baseY = baseSurfaceY(surf, bIdx, BIN_PX);
+          const topY = baseY - surf.bins[bIdx];
+          if (g.y >= topY - 2 && g.y <= baseY + 8) {
+            hitSurf = surf;
+            g.y = topY + 1;
+            depositOnSurface(surf, localBin, 2.2, 0.9, BIN_PX);
+            break;
+          }
+        }
+        if (hitSurf) {
+          g.landed = true;
+          g.surfaceEl = hitSurf.el || null;
+          g.isSticky = Boolean(hitSurf.isSticky);
+          g.localXOffset = g.x - hitSurf.left;
+          g.vx = 0;
+          g.vy = 0;
+          g.vrot = 0;
+          g.rot = Math.max(-0.14, Math.min(0.14, g.rot * 0.25));
+          this._emitLandingPuff(g.x, g.y);
+          this.dispatchEvent(
+            new CustomEvent("snow-drift:gift", {
+              bubbles: true,
+              composed: true,
+              detail: { action: "landed", element: hitSurf.el || null, x: g.x, y: g.y }
+            })
+          );
+        } else if (floorOn && g.y >= groundY - 1) {
+          g.landed = true;
+          g.surfaceEl = null;
+          g.isSticky = true;
+          g.y = groundY + 1;
+          g.vx = 0;
+          g.vy = 0;
+          g.vrot = 0;
+          g.rot = Math.max(-0.14, Math.min(0.14, g.rot * 0.25));
+          depositBottom(this._bottomBins, g.x / BIN_PX, 2.4, maxBottomH, 0.9);
+          this._emitLandingPuff(g.x, g.y);
+          this.dispatchEvent(
+            new CustomEvent("snow-drift:gift", {
+              bubbles: true,
+              composed: true,
+              detail: { action: "landed", element: null, x: g.x, y: g.y }
+            })
+          );
+        }
+      }
+    }
+  }
+  _emitLandingPuff(x, y) {
+    for (let p = 0; p < 5 && this._santaDust.length < 280; p++) {
+      this._santaDust.push({
+        x: x + (-4 + Math.random() * 8),
+        y: y - 2,
+        vx: -1.4 + Math.random() * 2.8,
+        vy: -0.9 - Math.random() * 1.3,
+        r: 1.3 + Math.random() * 1.5,
+        alpha: 0.85,
+        warm: p % 2 === 0,
+        twinkle: Math.random() * Math.PI * 2
+      });
+    }
+  }
   _tick() {
     if (!this.active || document.hidden || !this._connected) {
       this._rafId = null;
@@ -1953,7 +2482,14 @@ var SnowDriftElement = class extends BaseElement {
       this.flySanta();
     }
     if (this._santaFlight) {
-      const stillFlying = stepSantaFlight(this._santaFlight, this._santaDust, 280);
+      const stillFlying = stepSantaFlight(
+        this._santaFlight,
+        this._santaDust,
+        280,
+        Math.random,
+        this._santaGifts,
+        28
+      );
       if (!stillFlying) {
         this._santaFlight = null;
         this._scheduleNextSanta(false);
@@ -1979,17 +2515,20 @@ var SnowDriftElement = class extends BaseElement {
       stepSantaDust(this._santaDust, this._windCurrent);
     }
     const maxBottomH = this._maxBottomHeight();
+    if (this._santaGifts.length > 0) {
+      this._stepGifts(maxBottomH);
+    }
     if (this._frameCounter % 2 === 0 && this._floorEnabled && this._bottomBins.length > 2) {
       for (let rp = 0; rp < 3; rp++) {
         relaxRange(this._bottomBins, 0, this._bottomBins.length - 1, maxBottomH);
       }
     }
-    if (this._frameCounter % 30 === 0 && this._floorEnabled && !this._buryEnabled) {
+    if (this._frameCounter % 10 === 0 && this._floorEnabled) {
       for (let cb = 0; cb < this._bottomBins.length; cb++) {
         if (this._bottomBins[cb] > maxBottomH) {
-          this._bottomBins[cb] = maxBottomH + (this._bottomBins[cb] - maxBottomH) * 0.88;
-        } else if (this._bottomBins[cb] > 42) {
-          this._bottomBins[cb] *= 0.99;
+          this._bottomBins[cb] = maxBottomH + (this._bottomBins[cb] - maxBottomH) * 0.84;
+        } else if (!this._buryEnabled && this._bottomBins[cb] > 42) {
+          this._bottomBins[cb] *= 0.992;
         }
       }
     }
@@ -2109,12 +2648,25 @@ var SnowDriftElement = class extends BaseElement {
           activeNow--;
           continue;
         }
+        f.kind = pickFlakeKind(this._flakeStyle, f.r);
         this._spawnFlakeCoords(f, false);
       }
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-      ctx.fillStyle = isDark ? `rgba(232, 240, 248, ${f.alpha.toFixed(2)})` : `rgba(112, 152, 192, ${(f.alpha * 0.92).toFixed(2)})`;
-      ctx.fill();
+      f.rot += f.spin + this._windCurrent * 5e-3;
+      const sprite = this._flakeAtlas && f.kind !== "dot" ? this._flakeAtlas[f.kind] : null;
+      if (sprite) {
+        const halfSz = f.kind === "soft" ? Math.max(2.6, f.r * 1.95) : Math.max(3.6, f.r * 2.45);
+        ctx.save();
+        ctx.globalAlpha = f.alpha;
+        ctx.translate(f.x, f.y);
+        if (f.kind !== "soft") ctx.rotate(f.rot);
+        ctx.drawImage(sprite, -halfSz, -halfSz, halfSz * 2, halfSz * 2);
+        ctx.restore();
+      } else {
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = isDark ? `rgba(232, 240, 248, ${f.alpha.toFixed(2)})` : `rgba(112, 152, 192, ${(f.alpha * 0.92).toFixed(2)})`;
+        ctx.fill();
+      }
     }
     for (let k = this._chunks.length - 1; k >= 0; k--) {
       const ch = this._chunks[k];
@@ -2172,6 +2724,9 @@ var SnowDriftElement = class extends BaseElement {
       }
     }
     this._drawBottomDrift(maxBottomH, isDark);
+    if (this._santaGifts.length > 0) {
+      drawSantaGifts(ctx, this._santaGifts, isDark);
+    }
     this._rafId = requestAnimationFrame(this._tickBound);
   }
   _handleScroll() {
@@ -2185,6 +2740,12 @@ var SnowDriftElement = class extends BaseElement {
           this._visibleSurfaces[i].top -= dy;
         }
       }
+      for (let g = 0; g < this._santaGifts.length; g++) {
+        const gift = this._santaGifts[g];
+        if (gift.landed && !gift.isSticky) {
+          gift.y -= dy;
+        }
+      }
     }
   }
   _handlePointerMove(e) {
@@ -2193,6 +2754,14 @@ var SnowDriftElement = class extends BaseElement {
     this._mouseY = e.clientY;
     if (!this.active || !this._interactiveEnabled) return;
     const vxHint = prevX > -9e3 ? Math.max(-4, Math.min(4, (e.clientX - prevX) * 0.18)) : 0;
+    for (let g = this._santaGifts.length - 1; g >= 0; g--) {
+      const gift = this._santaGifts[g];
+      const gdx = this._mouseX - gift.x;
+      const gdy = this._mouseY - (gift.y - gift.size * 0.5);
+      if (gdx * gdx + gdy * gdy < 576) {
+        this._popGift(g);
+      }
+    }
     if (this._floorEnabled && this._bottomBins.length > 0) {
       const bc = Math.max(
         0,
@@ -2285,10 +2854,13 @@ function defineSnowDrift(tagName = "snow-drift") {
 defineSnowDrift();
 export {
   BIN_PX,
+  FLAKE_STYLES,
   MODES,
   SnowDriftElement,
   classifySurfaceShape,
   defineSnowDrift,
   parseBorderRadiusPx,
+  parseFloorHeightCap,
+  parseSantaInterval,
   parseSantaSpeed
 };

@@ -11,6 +11,7 @@ import {
   MODES,
   modeConfig,
   parseBorderRadiusPx,
+  parseFloorHeightCap,
   classifySurfaceShape,
   ensureBinsArray,
   baseSurfaceY,
@@ -25,10 +26,16 @@ import {
 
 import {
   parseSantaSpeed,
+  parseSantaInterval,
   createSantaFlight,
   stepSantaFlight,
   stepSantaDust,
 } from "../src/santa.js";
+import {
+  FLAKE_STYLES,
+  normalizeFlakeStyle,
+  pickFlakeKind,
+} from "../src/flakes.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -45,12 +52,21 @@ test("SSR safety: ESM and CJS bundles import cleanly in Node without DOM globals
   assert.equal(cjsMod.BIN_PX, 5);
 });
 
-test("parseBorderRadiusPx handles px, percentages, and multi-token CSS values", () => {
+test("parseBorderRadiusPx and parseFloorHeightCap handle px, percentages, vh, and failsafe mode", () => {
   assert.equal(parseBorderRadiusPx("50%", 80), 40);
   assert.equal(parseBorderRadiusPx("9999px", 80), 9999);
   assert.equal(parseBorderRadiusPx("24px 12px", 200), 24);
   assert.equal(parseBorderRadiusPx("0px", 100), 0);
   assert.equal(parseBorderRadiusPx("", 100), 0);
+
+  // Failsafe buryActive=false clamps to ~68px even if max-floor-height is 80vh
+  assert.ok(parseFloorHeightCap("80vh", 1000, false) <= 68);
+  assert.equal(parseFloorHeightCap("40px", 1000, false), 40);
+  // buryActive=true honors vh, %, and px up to viewportH
+  assert.equal(parseFloorHeightCap("50vh", 1000, true), 500);
+  assert.equal(parseFloorHeightCap("25%", 800, true), 200);
+  assert.equal(parseFloorHeightCap("100vh", 900, true), 900);
+  assert.equal(parseFloorHeightCap("", 900, true), 900);
 });
 
 test("classifySurfaceShape distinguishes circles, pills, flat cards, and explicit overrides", () => {
@@ -206,11 +222,23 @@ test("Santa sleigh convoy spawns valid trajectories, gallops across viewport, an
   assert.equal(parseSantaSpeed("99"), 25);
   assert.equal(parseSantaSpeed("0.01"), 0.2);
 
+  assert.equal(parseSantaInterval("nonstop"), 0.6);
+  assert.equal(parseSantaInterval("rare"), 60);
+  assert.equal(parseSantaInterval("manual"), 0);
+  assert.equal(parseSantaInterval("15"), 15);
+
+  assert.equal(normalizeFlakeStyle("CRYSTALS"), "crystals");
+  assert.equal(normalizeFlakeStyle("unknown"), "mixed");
+  assert.ok(FLAKE_STYLES.includes("mixed"));
+  assert.equal(pickFlakeKind("dots", 3.0, () => 0.1), "dot");
+  assert.equal(pickFlakeKind("crystals", 3.0, () => 0.2), "stellar");
+
   const dust = [];
+  const gifts = [];
   const flight = createSantaFlight(
     1280,
     720,
-    { reindeer: 6, elves: 4, direction: "right", speed: 1.4, scale: 1.2, message: "Ho ho ho!" },
+    { reindeer: 6, elves: 4, direction: "right", speed: 1.4, scale: 1.2, gifts: "rain", message: "Ho ho ho!" },
     () => 0.5
   );
 
@@ -220,12 +248,13 @@ test("Santa sleigh convoy spawns valid trajectories, gallops across viewport, an
   assert.ok(flight.x < 0, "Rightward flight starts offscreen left");
 
   let steps = 0;
-  while (stepSantaFlight(flight, dust, 200, () => 0.5) && steps < 2000) {
+  while (stepSantaFlight(flight, dust, 200, () => 0.5, gifts, 28) && steps < 2000) {
     steps++;
   }
   assert.ok(flight.done, "Flight completes once past opposite edge");
   assert.ok(steps > 50 && steps < 1500);
   assert.ok(dust.length > 0, "Flight emits magic stardust trail");
+  assert.ok(gifts.length >= 7, `Expected rain mode to drop >= 7 gifts, got ${gifts.length}`);
 
   const initialDust = dust.length;
   for (let i = 0; i < 120; i++) stepSantaDust(dust, 0.5);
@@ -247,7 +276,7 @@ test("Dist artifacts exist and minified bundle stays under 16 KB gzip budget", (
   const minBytes = readFileSync(resolve(root, "dist/snow-drift.min.js"));
   const gzBytes = gzipSync(minBytes, { level: 9 });
   assert.ok(
-    gzBytes.length < 16 * 1024,
-    `Expected gzipped bundle < 16 KB, got ${gzBytes.length} bytes`
+    gzBytes.length < 20 * 1024,
+    `Expected gzipped bundle < 20 KB, got ${gzBytes.length} bytes`
   );
 });

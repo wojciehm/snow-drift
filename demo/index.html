@@ -415,7 +415,7 @@
     <header class="topbar">
       <div class="brand-tag">
         <span class="brand-dot" aria-hidden="true"></span>
-        <span>&lt;snow-drift&gt; v1.1.2 · Zero-Dependency Web Component · MIT</span>
+        <span>&lt;snow-drift&gt; v1.2.0 · Zero-Dependency Web Component · MIT</span>
       </div>
       <nav class="topbar-links" aria-label="Project links">
         <a class="pill-link snow-surface" href="./llms.txt">llms.txt</a>
@@ -443,6 +443,33 @@
         <button type="button" class="dock-btn" data-set-mode="blizzard" aria-pressed="false">Blizzard</button>
         <button type="button" class="dock-btn" data-set-mode="light" aria-pressed="false">Light</button>
         <button type="button" class="dock-btn" data-set-mode="off" aria-pressed="false">Off</button>
+        <label class="ctrl-field" for="sel-flake-style">
+          <span>Flakes</span>
+          <select id="sel-flake-style">
+            <option value="mixed" selected>Mixed Crystals</option>
+            <option value="crystals">Ice Crystals</option>
+            <option value="soft">Soft Bokeh</option>
+            <option value="dots">Classic Dots</option>
+          </select>
+        </label>
+        <label class="ctrl-field" for="sel-bury">
+          <span>Bury</span>
+          <select id="sel-bury">
+            <option value="blizzard" selected>In Blizzard</option>
+            <option value="always">Always</option>
+            <option value="off">Never (Safe)</option>
+          </select>
+        </label>
+        <label class="ctrl-field" for="sel-max-floor">
+          <span>Max Drift</span>
+          <select id="sel-max-floor">
+            <option value="64px">64px (Footer)</option>
+            <option value="25vh">25% Screen</option>
+            <option value="50vh" selected>50% Screen</option>
+            <option value="75vh">75% Screen</option>
+            <option value="100vh">100% (Full Bury)</option>
+          </select>
+        </label>
       </div>
 
       <div class="action-group">
@@ -458,7 +485,10 @@
     <section class="santa-bar snow-surface" aria-label="Santa sleigh convoy controls">
       <div class="santa-controls">
         <button type="button" class="dock-btn" id="btn-santa" aria-pressed="true">
-          Summon Santa Sleigh
+          Summon Santa
+        </button>
+        <button type="button" class="dock-btn" id="btn-drop-gift">
+          Drop Gift
         </button>
         <label class="ctrl-field" for="sel-reindeer">
           <span>Reindeer</span>
@@ -492,14 +522,31 @@
             <option value="supersonic">16x (Supersonic Mach 2)</option>
           </select>
         </label>
+        <label class="ctrl-field" for="sel-santa-interval">
+          <span>Every</span>
+          <select id="sel-santa-interval">
+            <option value="nonstop">Non-stop (0.6s)</option>
+            <option value="5">5s</option>
+            <option value="12" selected>12s</option>
+            <option value="30">30s</option>
+            <option value="60">60s</option>
+            <option value="manual">Manual Only</option>
+          </select>
+        </label>
+        <label class="ctrl-field" for="sel-santa-gifts">
+          <span>Gifts</span>
+          <select id="sel-santa-gifts">
+            <option value="normal" selected>Normal (2-3)</option>
+            <option value="rain">Gift Rain!</option>
+            <option value="rare">Rare (1)</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
         <label class="ctrl-field" for="inp-santa-msg">
           <span>Banner</span>
           <input id="inp-santa-msg" type="text" value="Ho ho ho!" maxlength="36" />
         </label>
       </div>
-      <button type="button" class="dock-btn" id="btn-auto-santa" aria-pressed="true">
-        Auto Flybys: On
-      </button>
     </section>
 
     <main class="cascade-grid">
@@ -570,10 +617,15 @@
     surfaces=".snow-surface"
     text-surfaces=".hero-headline"
     mode="normal"
+    flake-style="mixed"
+    bury="blizzard"
+    max-floor-height="50vh"
     preseed="0.62"
-    santa="frequent"
+    santa="on"
+    santa-interval="12"
     santa-reindeer="4"
     santa-elves="3"
+    santa-gifts="normal"
     santa-scale="1.15"
     santa-message="Ho ho ho!"
     storage-key="none"
@@ -656,18 +708,60 @@
         } catch (_) {}
       });
 
+      const selFlakeStyle = document.getElementById("sel-flake-style");
+      const selBury = document.getElementById("sel-bury");
+      const selMaxFloor = document.getElementById("sel-max-floor");
       const btnSanta = document.getElementById("btn-santa");
-      const btnAutoSanta = document.getElementById("btn-auto-santa");
+      const btnDropGift = document.getElementById("btn-drop-gift");
       const selReindeer = document.getElementById("sel-reindeer");
       const selElves = document.getElementById("sel-elves");
       const selSantaSpeed = document.getElementById("sel-santa-speed");
+      const selSantaInterval = document.getElementById("sel-santa-interval");
+      const selSantaGifts = document.getElementById("sel-santa-gifts");
       const inpSantaMsg = document.getElementById("inp-santa-msg");
+      const snippetEl = document.getElementById("snippet-code");
+
+      function escHtml(s) {
+        return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+
+      function renderLiveSnippet() {
+        const lines = [
+          `<span class="tok-tag">&lt;script</span> <span class="tok-attr">type</span>=<span class="tok-str">"module"</span> <span class="tok-attr">src</span>=<span class="tok-str">"https://unpkg.com/@wojcieh/snow-drift"</span><span class="tok-tag">&gt;&lt;/script&gt;</span>`,
+          `<span class="tok-tag">&lt;snow-drift</span>`,
+          `  <span class="tok-attr">surfaces</span>=<span class="tok-str">"article, .card, .avatar"</span>`,
+          `  <span class="tok-attr">text-surfaces</span>=<span class="tok-str">"h1"</span>`,
+          `  <span class="tok-attr">mode</span>=<span class="tok-str">"${escHtml(snow.mode)}"</span>`,
+          `  <span class="tok-attr">flake-style</span>=<span class="tok-str">"${escHtml(selFlakeStyle.value)}"</span>`,
+          `  <span class="tok-attr">bury</span>=<span class="tok-str">"${escHtml(selBury.value)}"</span>`,
+          `  <span class="tok-attr">max-floor-height</span>=<span class="tok-str">"${escHtml(selMaxFloor.value)}"</span>`,
+          `  <span class="tok-attr">santa</span>`,
+          `  <span class="tok-attr">santa-interval</span>=<span class="tok-str">"${escHtml(selSantaInterval.value)}"</span>`,
+          `  <span class="tok-attr">santa-reindeer</span>=<span class="tok-str">"${escHtml(selReindeer.value)}"</span>`,
+          `  <span class="tok-attr">santa-elves</span>=<span class="tok-str">"${escHtml(selElves.value)}"</span>`,
+          `  <span class="tok-attr">santa-speed</span>=<span class="tok-str">"${escHtml(selSantaSpeed.value)}"</span>`,
+          `  <span class="tok-attr">santa-gifts</span>=<span class="tok-str">"${escHtml(selSantaGifts.value)}"</span>`,
+        ];
+        if (inpSantaMsg.value.trim()) {
+          lines.push(`  <span class="tok-attr">santa-message</span>=<span class="tok-str">"${escHtml(inpSantaMsg.value.trim())}"</span>`);
+        }
+        lines.push(`  <span class="tok-attr">controls</span>`);
+        lines.push(`<span class="tok-tag">&gt;&lt;/snow-drift&gt;</span>`);
+        snippetEl.innerHTML = lines.join("\n");
+      }
 
       function syncSantaAttrs() {
+        snow.setAttribute("flake-style", selFlakeStyle.value);
+        snow.setAttribute("bury", selBury.value);
+        snow.setAttribute("max-floor-height", selMaxFloor.value);
         snow.setAttribute("santa-reindeer", selReindeer.value);
         snow.setAttribute("santa-elves", selElves.value);
         snow.setAttribute("santa-speed", selSantaSpeed.value);
+        snow.setAttribute("santa-interval", selSantaInterval.value);
+        snow.setAttribute("santa", selSantaInterval.value === "manual" ? "off" : "on");
+        snow.setAttribute("santa-gifts", selSantaGifts.value);
         snow.setAttribute("santa-message", inpSantaMsg.value);
+        renderLiveSnippet();
       }
 
       function summonWithCurrentSettings() {
@@ -677,36 +771,43 @@
           reindeer: Number(selReindeer.value),
           elves: Number(selElves.value),
           speed: selSantaSpeed.value,
+          gifts: selSantaGifts.value,
           message: inpSantaMsg.value,
         });
         syncButtons(snow.mode);
       }
 
-      selReindeer.addEventListener("change", () => {
-        syncSantaAttrs();
-        summonWithCurrentSettings();
-      });
-      selElves.addEventListener("change", () => {
-        syncSantaAttrs();
-        summonWithCurrentSettings();
-      });
+      selFlakeStyle.addEventListener("change", syncSantaAttrs);
+      selBury.addEventListener("change", syncSantaAttrs);
+      selMaxFloor.addEventListener("change", syncSantaAttrs);
+      selReindeer.addEventListener("change", summonWithCurrentSettings);
+      selElves.addEventListener("change", summonWithCurrentSettings);
       selSantaSpeed.addEventListener("change", () => {
         syncSantaAttrs();
-        // If no sleigh is currently mid-air, launch immediately so user sees the new speed right away!
-        if (!snow.santaFlying) {
+        if (!snow.santaFlying) summonWithCurrentSettings();
+      });
+      selSantaInterval.addEventListener("change", () => {
+        syncSantaAttrs();
+        if (selSantaInterval.value === "nonstop" && !snow.santaFlying) {
           summonWithCurrentSettings();
+        }
+      });
+      selSantaGifts.addEventListener("change", () => {
+        syncSantaAttrs();
+        if (selSantaGifts.value !== "off") {
+          snow.dropGift({ wake: true });
         }
       });
       inpSantaMsg.addEventListener("input", syncSantaAttrs);
 
       btnSanta.addEventListener("click", summonWithCurrentSettings);
-
-      btnAutoSanta.addEventListener("click", () => {
-        const currentlyOn = snow.getAttribute("santa") !== "off";
-        snow.setAttribute("santa", currentlyOn ? "off" : "frequent");
-        btnAutoSanta.setAttribute("aria-pressed", String(!currentlyOn));
-        btnAutoSanta.textContent = !currentlyOn ? "Auto Flybys: On" : "Auto Flybys: Off";
+      btnDropGift.addEventListener("click", () => {
+        snow.dropGift({ wake: true });
+        syncButtons(snow.mode);
       });
+
+      snow.addEventListener("snow-drift:change", () => renderLiveSnippet());
+      renderLiveSnippet();
 
       // Launch a welcome flyby shortly after load so visitors see the convoy right away
       const params = new URLSearchParams(window.location.search);
@@ -715,9 +816,10 @@
           snow.flySanta({
             wake: true,
             direction: "right",
-            scale: 1.24,
-            altitude: 108,
-            progress: 0.62,
+            scale: 1.22,
+            gifts: "rain",
+            altitude: 136,
+            progress: 0.56,
           });
         }, 250);
       } else {

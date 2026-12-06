@@ -14,6 +14,28 @@ const SANTA_SPEED_PRESETS = {
   supersonic: 16.0,
 };
 
+const SANTA_INTERVAL_PRESETS = {
+  nonstop: 0.6,
+  continuous: 0.6,
+  often: 5,
+  frequent: 8,
+  normal: 18,
+  chill: 35,
+  rare: 60,
+  epic: 180,
+  manual: 0,
+  off: 0,
+  never: 0,
+};
+
+const GIFT_PALETTES = [
+  { box: "#dc2626", lid: "#ef4444", ribbon: "#fde047" },
+  { box: "#0284c7", lid: "#38bdf8", ribbon: "#f8fafc" },
+  { box: "#15803d", lid: "#22c55e", ribbon: "#ef4444" },
+  { box: "#7c3aed", lid: "#a78bfa", ribbon: "#fde047" },
+  { box: "#d97706", lid: "#f59e0b", ribbon: "#fef08a" },
+];
+
 export function parseSantaSpeed(val, fallback = 1) {
   if (val === null || val === undefined || val === "") return fallback;
   const clean = String(val).trim().toLowerCase();
@@ -23,6 +45,31 @@ export function parseSantaSpeed(val, fallback = 1) {
   const n = parseFloat(clean);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(0.2, Math.min(25, n));
+}
+
+export function parseSantaInterval(val, fallback = 24) {
+  if (val === null || val === undefined || val === "") return fallback;
+  const clean = String(val).trim().toLowerCase();
+  if (SANTA_INTERVAL_PRESETS[clean] !== undefined) {
+    return SANTA_INTERVAL_PRESETS[clean];
+  }
+  const n = parseFloat(clean);
+  if (!Number.isFinite(n)) return fallback;
+  if (n <= 0) return 0;
+  return Math.max(0.4, Math.min(3600, n));
+}
+
+export function normalizeGiftMode(val) {
+  if (val === null || val === undefined) return "normal";
+  const clean = String(val).trim().toLowerCase();
+  if (clean === "false" || clean === "0" || clean === "off" || clean === "none") {
+    return "off";
+  }
+  if (clean === "rare" || clean === "low") return "rare";
+  if (clean === "rain" || clean === "party" || clean === "lots" || clean === "frequent") {
+    return "rain";
+  }
+  return "normal";
 }
 
 export function clampSantaInt(val, fallback, min, max) {
@@ -58,9 +105,29 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
   const climbSlope = (-0.06 + rng() * 0.12);
 
   const baseSpeed = 2.55 + rng() * 0.65;
+  const giftMode = normalizeGiftMode(opts.gifts);
+
+  // Pre-schedule normalized progress points [0.12 .. 0.88] where gifts drop across viewport
+  const dropPoints = [];
+  if (giftMode !== "off") {
+    const count =
+      giftMode === "rain"
+        ? 7 + Math.floor(rng() * 4)
+        : giftMode === "rare"
+        ? rng() < 0.75
+          ? 1
+          : 0
+        : 2 + Math.floor(rng() * 2);
+    for (let i = 0; i < count; i++) {
+      const slotStart = 0.14 + (0.72 * i) / Math.max(1, count);
+      const slotSpan = 0.68 / Math.max(1, count);
+      dropPoints.push(slotStart + rng() * slotSpan);
+    }
+  }
 
   return {
     x: startX,
+    prevX: startX,
     y: baseY,
     baseY,
     startX,
@@ -79,12 +146,45 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
     climbSlope,
     gallopPhase: rng() * Math.PI * 2,
     tick: 0,
+    giftMode,
+    dropPoints,
+    nextDropIdx: 0,
     message: opts.message !== undefined ? String(opts.message) : "",
     done: false,
   };
 }
 
-export function stepSantaFlight(flight, dustList, maxDust = 280, rng = Math.random) {
+export function createGiftObject(x, y, vx, vy, scale = 1, rng = Math.random) {
+  const pal = GIFT_PALETTES[Math.floor(rng() * GIFT_PALETTES.length)];
+  const size = (10.5 + rng() * 3.5) * Math.max(0.8, Math.min(1.35, scale));
+  return {
+    x,
+    y,
+    vx,
+    vy,
+    size,
+    rot: (-0.25 + rng() * 0.5),
+    vrot: (-0.045 + rng() * 0.09),
+    swayPhase: rng() * Math.PI * 2,
+    palette: pal,
+    landed: false,
+    surfaceEl: null,
+    isSticky: false,
+    localXOffset: 0,
+    restFrames: 0,
+    maxRestFrames: 950 + Math.floor(rng() * 400),
+    alpha: 1,
+  };
+}
+
+export function stepSantaFlight(
+  flight,
+  dustList,
+  maxDust = 280,
+  rng = Math.random,
+  giftList = null,
+  maxGifts = 28
+) {
   if (!flight || flight.done) return false;
 
   const prevX = flight.x;
@@ -110,6 +210,32 @@ export function stepSantaFlight(flight, dustList, maxDust = 280, rng = Math.rand
   ) {
     flight.done = true;
     return false;
+  }
+
+  // Drop scheduled wrapped presents out of the toy sack as sleigh crosses viewport
+  if (
+    giftList &&
+    flight.dropPoints &&
+    flight.nextDropIdx < flight.dropPoints.length
+  ) {
+    const totalSpan = Math.max(1, Math.abs(flight.endX - flight.startX));
+    const progress = Math.abs(flight.x - flight.startX) / totalSpan;
+    while (
+      flight.nextDropIdx < flight.dropPoints.length &&
+      progress >= flight.dropPoints[flight.nextDropIdx]
+    ) {
+      flight.nextDropIdx++;
+      if (giftList.length < maxGifts) {
+        const sackX = flight.x - flight.dir * 23 * flight.scale;
+        const sackY = flight.y - 12 * flight.scale;
+        const tossVx =
+          flight.vx * 0.22 + (-0.8 + rng() * 1.6);
+        const tossVy = -1.8 - rng() * 1.1;
+        giftList.push(
+          createGiftObject(sackX, sackY, tossVx, tossVy, flight.scale, rng)
+        );
+      }
+    }
   }
 
   // Spawn shimmering stardust along sleigh runners & lead reindeer hooves
@@ -689,6 +815,59 @@ export function drawSantaFlight(ctx, flight, isDark) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(text, labelX, labelY + 0.5);
+    ctx.restore();
+  }
+}
+
+export function drawSantaGifts(ctx, giftList, isDark) {
+  if (!giftList || giftList.length === 0) return;
+
+  for (let i = 0; i < giftList.length; i++) {
+    const g = giftList[i];
+    const sz = g.size;
+    const half = sz * 0.5;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha));
+    ctx.translate(g.x, g.y - half * 0.85);
+    ctx.rotate(g.rot);
+
+    // Subtle ground contact shadow when landed
+    if (g.landed) {
+      ctx.fillStyle = isDark ? "rgba(2, 6, 23, 0.38)" : "rgba(15, 23, 42, 0.18)";
+      ctx.beginPath();
+      ctx.ellipse(0, half + 0.8, half * 1.05, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Box body
+    ctx.fillStyle = g.palette.box;
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(-half, -half + 1.5, sz, sz - 1.5, 2.2);
+    } else {
+      ctx.rect(-half, -half + 1.5, sz, sz - 1.5);
+    }
+    ctx.fill();
+
+    // Box lid overhang
+    ctx.fillStyle = g.palette.lid;
+    ctx.fillRect(-half - 0.9, -half - 0.5, sz + 1.8, sz * 0.28);
+
+    // Vertical & horizontal ribbon
+    ctx.fillStyle = g.palette.ribbon;
+    const ribW = Math.max(1.8, sz * 0.2);
+    ctx.fillRect(-ribW * 0.5, -half - 0.5, ribW, sz + 0.5);
+    ctx.fillRect(-half, -ribW * 0.35, sz, ribW * 0.85);
+
+    // Twin ribbon bow loops on top of lid
+    ctx.strokeStyle = g.palette.ribbon;
+    ctx.lineWidth = 1.55;
+    ctx.beginPath();
+    ctx.ellipse(-sz * 0.2, -half - 2.3, sz * 0.2, sz * 0.13, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(sz * 0.2, -half - 2.3, sz * 0.2, sz * 0.13, 0.35, 0, Math.PI * 2);
+    ctx.stroke();
+
     ctx.restore();
   }
 }

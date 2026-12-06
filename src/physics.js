@@ -59,6 +59,39 @@ export function parseBorderRadiusPx(rawValue, referenceSize) {
 }
 
 /**
+ * Parses a CSS-like floor snowbank height cap ("64px", "50%", "50vh", "100vh", "120")
+ * into pixels clamped to [0 .. viewportH].
+ */
+export function parseFloorHeightCap(rawVal, viewportH, buryActive = false) {
+  const safeH = Math.max(120, Number(viewportH) || 720);
+  const defaultLow = Math.min(68, Math.max(30, safeH * 0.075));
+  const fallback = buryActive ? safeH : defaultLow;
+
+  if (rawVal === null || rawVal === undefined || String(rawVal).trim() === "") {
+    return fallback;
+  }
+
+  const clean = String(rawVal).trim().toLowerCase();
+  if (clean === "full" || clean === "unlimited" || clean === "max") {
+    return buryActive ? safeH : defaultLow;
+  }
+  if (clean === "none" || clean === "0") return 0;
+
+  const num = parseFloat(clean);
+  if (!Number.isFinite(num) || num < 0) return fallback;
+
+  let px;
+  if (clean.endsWith("vh") || clean.endsWith("%")) {
+    px = (num / 100) * safeH;
+  } else {
+    px = num;
+  }
+
+  const clamped = Math.max(0, Math.min(safeH, px));
+  return buryActive ? clamped : Math.min(defaultLow, clamped);
+}
+
+/**
  * Classifies a DOM surface into "circle", "pill", or "flat" based on dimensions
  * and computed top border-radius values (or an explicit data-snow-shape override).
  */
