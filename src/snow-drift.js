@@ -13,6 +13,14 @@ import {
   findAvalanchePeak,
   shearAvalanche,
 } from "./physics.js";
+import {
+  clampSantaInt,
+  createSantaFlight,
+  stepSantaFlight,
+  stepSantaDust,
+  drawSantaDust,
+  drawSantaFlight,
+} from "./santa.js";
 
 const DEFAULT_STORAGE_KEY = "snow-drift-mode";
 const MAX_POOL = 360;
@@ -88,6 +96,13 @@ export class SnowDriftElement extends BaseElement {
       "storage-key",
       "respect-reduced-motion",
       "preseed",
+      "santa",
+      "santa-interval",
+      "santa-reindeer",
+      "santa-elves",
+      "santa-speed",
+      "santa-scale",
+      "santa-message",
     ];
   }
 
@@ -103,6 +118,9 @@ export class SnowDriftElement extends BaseElement {
     this._trackedElements = new Set();
     this._flakes = [];
     this._chunks = [];
+    this._santaFlight = null;
+    this._santaDust = [];
+    this._nextSantaFrame = 300;
     this._rafId = null;
     this._idleHandle = null;
     this._usingIdleCallback = false;
@@ -268,6 +286,10 @@ export class SnowDriftElement extends BaseElement {
       case "floor":
         if (!this._floorEnabled) this._bottomBins.fill(0);
         break;
+      case "santa":
+      case "santa-interval":
+        this._scheduleNextSanta(true);
+        break;
       default:
         break;
     }
@@ -299,6 +321,7 @@ export class SnowDriftElement extends BaseElement {
   clearDrifts() {
     this._bottomBins.fill(0);
     this._chunks.length = 0;
+    this._santaDust.length = 0;
     for (const el of this._trackedElements) {
       if (el && el.__snowDriftStore) {
         const store = el.__snowDriftStore;
@@ -386,6 +409,76 @@ export class SnowDriftElement extends BaseElement {
       }
     }
     return triggered;
+  }
+
+  /**
+   * Launches an immediate Santa sleigh flyby across the viewport.
+   */
+  flySanta(options = {}) {
+    if (typeof window === "undefined" || !this._ctx) return null;
+    if (!this.active) {
+      if (options && options.wake) this.mode = "normal";
+      else return null;
+    }
+    if (this._w === 0) this._handleResize();
+    if (this._canvas) this._canvas.style.display = "block";
+    if (!this._rafId && typeof document !== "undefined" && !document.hidden) {
+      this._rafId = requestAnimationFrame(this._tickBound);
+    }
+
+    const merged = {
+      reindeer:
+        options.reindeer !== undefined
+          ? options.reindeer
+          : clampSantaInt(this.getAttribute("santa-reindeer"), 3, 1, 9),
+      elves:
+        options.elves !== undefined
+          ? options.elves
+          : clampSantaInt(this.getAttribute("santa-elves"), 2, 0, 5),
+      speed:
+        options.speed !== undefined
+          ? options.speed
+          : parseNumAttr(this.getAttribute("santa-speed"), 1, 0.35, 3),
+      scale:
+        options.scale !== undefined
+          ? options.scale
+          : parseNumAttr(this.getAttribute("santa-scale"), 1, 0.45, 2.2),
+      direction: options.direction,
+      message:
+        options.message !== undefined
+          ? options.message
+          : this.getAttribute("santa-message") || "",
+    };
+
+    const flight = createSantaFlight(this._w, this._h, merged);
+    if (Number.isFinite(options.altitude)) {
+      flight.baseY = Number(options.altitude);
+      flight.y = flight.baseY;
+    }
+    if (Number.isFinite(options.progress) && options.progress > 0) {
+      const p = Math.max(0, Math.min(0.95, Number(options.progress)));
+      const totalDist = Math.abs(flight.endX - flight.startX);
+      const targetSteps = Math.round((totalDist * p) / Math.max(0.5, Math.abs(flight.vx)));
+      for (let i = 0; i < targetSteps; i++) {
+        stepSantaFlight(flight, this._santaDust, 220);
+        if (this._santaDust.length > 0) stepSantaDust(this._santaDust, this._windCurrent);
+      }
+    }
+    this._santaFlight = flight;
+    this._scheduleNextSanta(false);
+
+    this.dispatchEvent(
+      new CustomEvent("snow-drift:santa", {
+        bubbles: true,
+        composed: true,
+        detail: {
+          direction: flight.dir === 1 ? "right" : "left",
+          reindeer: flight.reindeer,
+          elves: flight.elves,
+        },
+      })
+    );
+    return flight;
   }
 
   refresh() {
@@ -519,6 +612,37 @@ export class SnowDriftElement extends BaseElement {
     if (raw === "true" || raw === "1" || raw === "always") return true;
     if (raw === "false" || raw === "0" || raw === "never") return false;
     return this._currentMode === "blizzard";
+  }
+
+  get _santaMode() {
+    if (!this.hasAttribute("santa")) return "off";
+    const raw = (this.getAttribute("santa") || "").trim().toLowerCase();
+    if (raw === "false" || raw === "0" || raw === "off" || raw === "no") return "off";
+    if (raw === "frequent") return "frequent";
+    return "on";
+  }
+
+  _scheduleNextSanta(initialSoon) {
+    const mode = this._santaMode;
+    if (mode === "off") {
+      this._nextSantaFrame = Infinity;
+      return;
+    }
+    const defaultSec = mode === "frequent" ? 11 : 28;
+    const intervalSec = parseNumAttr(
+      this.getAttribute("santa-interval"),
+      defaultSec,
+      0,
+      600
+    );
+    if (intervalSec <= 0) {
+      this._nextSantaFrame = Infinity;
+      return;
+    }
+    const waitSec = initialSoon
+      ? Math.min(intervalSec, 3.2 + Math.random() * 3.5)
+      : intervalSec * (0.75 + Math.random() * 0.5);
+    this._nextSantaFrame = this._frameCounter + Math.round(waitSec * 60);
   }
 
   _maxBottomHeight() {
@@ -873,6 +997,7 @@ export class SnowDriftElement extends BaseElement {
       else this.refresh();
 
       this._pickNewWeatherTargets(true);
+      this._scheduleNextSanta(true);
       if (this._currentMode === "blizzard") {
         this._windTarget =
           (Math.random() < 0.5 ? -1 : 1) *
@@ -907,6 +1032,7 @@ export class SnowDriftElement extends BaseElement {
       for (let i = 0; i < this._flakes.length; i++) {
         this._flakes[i].active = false;
       }
+      this._santaFlight = null;
       this.clearDrifts();
       if (this._w > 0 && this._ctx) {
         this._ctx.clearRect(0, 0, this._w, this._h);
@@ -1226,6 +1352,43 @@ export class SnowDriftElement extends BaseElement {
       this._checkAvalanches();
     }
 
+    // Update automatic Santa sleigh flybys & stardust trail
+    if (
+      !this._santaFlight &&
+      this._santaMode !== "off" &&
+      this._frameCounter >= this._nextSantaFrame
+    ) {
+      this.flySanta();
+    }
+    if (this._santaFlight) {
+      const stillFlying = stepSantaFlight(this._santaFlight, this._santaDust, 220);
+      if (!stillFlying) {
+        this._santaFlight = null;
+        this._scheduleNextSanta(false);
+      } else if (this._avalanchesEnabled && this._frameCounter % 10 === 0) {
+        // Low-altitude sleigh flyby can nudge snow-heavy roofs into an avalanche
+        const sf = this._santaFlight;
+        for (let s = 0; s < this._visibleSurfaces.length; s++) {
+          const surf = this._visibleSurfaces[s];
+          if (this._frameCounter < surf.cooldownUntil) continue;
+          if (
+            sf.x >= surf.left - 30 &&
+            sf.x <= surf.right + 30 &&
+            sf.y >= surf.top - 56 * sf.scale &&
+            sf.y <= surf.top + 12
+          ) {
+            if (this._surfaceMaxSnow(surf) > surf.maxH * 0.58) {
+              const mid = Math.round((surf.minBin + surf.maxBin) * 0.5);
+              this._runAvalancheOnSurface(surf, mid);
+            }
+          }
+        }
+      }
+    }
+    if (this._santaDust.length > 0) {
+      stepSantaDust(this._santaDust, this._windCurrent);
+    }
+
     const maxBottomH = this._maxBottomHeight();
 
     if (this._frameCounter % 2 === 0 && this._floorEnabled && this._bottomBins.length > 2) {
@@ -1269,6 +1432,15 @@ export class SnowDriftElement extends BaseElement {
 
     const interactive = this._interactiveEnabled;
     const floorOn = this._floorEnabled;
+    const sfActive = this._santaFlight;
+
+    // Draw Santa convoy & stardust behind foreground snowflakes so snow swirls around the sleigh!
+    if (this._santaDust.length > 0) {
+      drawSantaDust(ctx, this._santaDust, isDark);
+    }
+    if (sfActive) {
+      drawSantaFlight(ctx, sfActive, isDark);
+    }
 
     // 1. Falling snowflakes
     for (let i = 0; i < this._flakes.length; i++) {
@@ -1278,6 +1450,22 @@ export class SnowDriftElement extends BaseElement {
       f.phase += 0.014 * cfg.speedMult;
       f.y += f.vy * cfg.speedMult;
       f.x += f.vx + this._windCurrent * f.windSens + Math.sin(f.phase) * 0.35;
+
+      // Sleigh aerodynamic slipstream wake
+      if (sfActive) {
+        const relX = (f.x - sfActive.x) * sfActive.dir;
+        const relY = f.y - sfActive.y;
+        const spanFwd = (58 + sfActive.reindeer * 32) * sfActive.scale;
+        const spanBack = (sfActive.elves >= 3 ? 96 : 48) * sfActive.scale;
+        if (
+          relX > -spanBack &&
+          relX < spanFwd &&
+          Math.abs(relY) < 34 * sfActive.scale
+        ) {
+          f.x += sfActive.vx * 0.38;
+          f.y += (relY < 0 ? -1.15 : 1.15) * (1 - Math.abs(relY) / (34 * sfActive.scale));
+        }
+      }
 
       if (interactive) {
         const dx = f.x - this._mouseX;

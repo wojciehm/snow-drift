@@ -17,6 +17,22 @@ export interface SnowDriftAvalancheEventDetail {
   shape: SnowDriftSurfaceShape;
 }
 
+export interface SnowDriftSantaOptions {
+  reindeer?: number;
+  elves?: number;
+  speed?: number;
+  scale?: number;
+  direction?: "left" | "right";
+  message?: string;
+  wake?: boolean;
+}
+
+export interface SnowDriftSantaEventDetail {
+  direction: "left" | "right";
+  reindeer: number;
+  elves: number;
+}
+
 export declare class SnowDriftElement extends HTMLElement {
   static readonly observedAttributes: readonly string[];
 
@@ -27,6 +43,7 @@ export declare class SnowDriftElement extends HTMLElement {
   clearDrifts(): void;
   seedDrifts(fraction?: number): void;
   triggerAvalanche(target?: HTMLElement | "all" | { all?: boolean }): number;
+  flySanta(options?: SnowDriftSantaOptions): object | null;
   refresh(): void;
 }
 
@@ -54,5 +71,6 @@ declare global {
   interface GlobalEventHandlersEventMap {
     "snow-drift:change": CustomEvent<SnowDriftChangeEventDetail>;
     "snow-drift:avalanche": CustomEvent<SnowDriftAvalancheEventDetail>;
+    "snow-drift:santa": CustomEvent<SnowDriftSantaEventDetail>;
   }
 }

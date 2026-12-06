@@ -5,12 +5,12 @@
   <a href="https://wojciehm.github.io/snow-drift/"><img src="https://img.shields.io/badge/Live_Playground-Demo-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Playground" /></a>
   <a href="https://github.com/wojciehm/snow-drift/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wojciehm/snow-drift/ci.yml?branch=main&style=for-the-badge&logo=github&label=Tests" alt="CI Tests" /></a>
   <a href="https://github.com/wojciehm/snow-drift/releases"><img src="https://img.shields.io/github/v/release/wojciehm/snow-drift?style=for-the-badge&logo=github" alt="GitHub Release" /></a>
-  <img src="https://img.shields.io/badge/Size-9.3_KB_brotli-0284c7?style=for-the-badge" alt="9.3 KB brotli" />
+  <img src="https://img.shields.io/badge/Size-13.2_KB_brotli-0284c7?style=for-the-badge" alt="13.2 KB brotli" />
   <img src="https://img.shields.io/badge/Dependencies-0-16a34a?style=for-the-badge" alt="Zero Dependencies" />
   <a href="LICENSE"><img src="https://img.shields.io/github/license/wojciehm/snow-drift?style=for-the-badge" alt="MIT License" /></a>
 </p>
 
-Zero-dependency **`<snow-drift>` Web Component** (`9.3 KB` brotli / `10.4 KB` gzip) that brings physical winter snowfall and 1D heightmap snowbanks to real DOM elements. Drop a single HTML tag into Hugo, Astro, WordPress, Ghost, React, Vue, Next.js, or plain HTML.
+Zero-dependency **`<snow-drift>` Web Component** (`13.2 KB` brotli / `14.8 KB` gzip) that brings physical winter snowfall, 1D heightmap snowbanks, and an optional procedural **Santa sleigh convoy** (galloping reindeer, Rudolph, elves, towed toboggan, and stardust wake) to real DOM elements. Drop a single HTML tag into Hugo, Astro, WordPress, Ghost, React, Vue, Next.js, or plain HTML.
 
 <p align="center">
   <a href="https://wojciehm.github.io/snow-drift/">
@@ -29,8 +29,9 @@ Zero-dependency **`<snow-drift>` Web Component** (`9.3 KB` brotli / `10.4 KB` gz
 1. **Automatic CSS `border-radius` Geometry:** Reads `getComputedStyle(el)` automatically. Flat cards get smooth snowbanks, pill buttons get rounded corner tapers, and circular avatars (`border-radius: 50%` or `9999px`) receive a true circular `sqrt(R² - x²)` snow cap that sheds snow along steep flanks.
 2. **Glyph-Contour Typography (`text-surfaces`):** Scans real character bounding boxes and Canvas `measureText()` ascender metrics so snow settles along individual word contours, resting higher on capitals and ascenders than lowercase x-height.
 3. **Wind Gusts & Chain-Reaction Avalanches:** Snowfall arrives in organic density waves with periodic directional wind gusts. When a snowbank exceeds its slope stability threshold (or gets pushed by a gust), a slab shears off, slumps naturally, and tumbles down onto lower DOM cards.
-4. **Tactile Pointer Snow-Clearing:** Sweeping a mouse or finger repels airborne flakes and brushes settled snow off cards, circular badges, headlines, and the viewport floor with subtle snow spray.
-5. **100/100 Lighthouse & SSR Safe:** Boots inside `requestIdleCallback`, renders on a single `pointer-events: none` Shadow DOM `<canvas>` (`0 CLS`), tracks `position: sticky` without scroll layout thrashing, pauses when `document.hidden` is `true` (`0%` background CPU), respects `prefers-reduced-motion`, and imports cleanly in Node.js SSR.
+4. **Tactile Pointer Snow-Clearing:** Sweeping a mouse or finger repels airborne flakes and carves valleys through settled snow off cards, circular badges, headlines, and deep Blizzard snowbanks.
+5. **Configurable Vector Santa Convoy (`santa`):** Optional procedural Canvas 2D sleigh with `1..9` galloping reindeer (led by Rudolph's glowing red nose), `0..5` pointy-hat elves (with a towed wooden mini-toboggan when `santa-elves >= 3`), catenary golden reins, glowing prow lantern, shimmering stardust trail, and aerodynamic slipstream that swirls snowflakes and nudges rooftop avalanches.
+6. **100/100 Lighthouse & SSR Safe:** Boots inside `requestIdleCallback`, renders on a single `pointer-events: none` Shadow DOM `<canvas>` (`0 CLS`), tracks `position: sticky` without scroll layout thrashing, pauses when `document.hidden` is `true` (`0%` background CPU), respects `prefers-reduced-motion`, and imports cleanly in Node.js SSR.
 
 | Package | License | Framework | DOM Drifts | Circular `border-radius` Arcs | Headline Glyph Contours | Chain Avalanches |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
@@ -52,7 +53,10 @@ Zero-dependency **`<snow-drift>` Web Component** (`9.3 KB` brotli / `10.4 KB` gz
 <snow-drift
   surfaces="article, .card, .avatar"
   text-surfaces="h1"
-  mode="normal"
+  santa
+  santa-reindeer="4"
+  santa-elves="3"
+  santa-message="Ho ho ho!"
   controls
 ></snow-drift>
 ```
@@ -114,6 +118,13 @@ Omit `controls` if you want to use your own site button instead of the built-in 
 | `density` | `"1"` | Multiplier (`0.15` to `4`) applied to viewport-scaled snowflake count. |
 | `wind` | `"1"` | Multiplier (`0` to `4`) applied to wind gust intensity. |
 | `preseed` | *unset* | Optional fraction (`0.05` to `1`, e.g. `preseed="0.5"`) to pre-populate snowdrifts immediately on load. |
+| `santa` | *unset* | Enable periodic Santa sleigh flybys: boolean `santa` / `"on"` (every ~28s), `"frequent"` (every ~11s), or `"off"`. |
+| `santa-interval` | `"28"` | Average seconds between automatic Santa flybys (`0` disables automatic timer for manual `flySanta()` control). |
+| `santa-reindeer` | `"3"` | Number of galloping reindeer pulling the sleigh (`1` to `9`, with Rudolph always in the lead). |
+| `santa-elves` | `"2"` | Number of elves riding along (`0` to `5`; setting `3` or more attaches a towed wooden mini-toboggan behind the sleigh). |
+| `santa-speed` | `"1"` | Speed multiplier (`0.35` to `3`) for sleigh flybys. |
+| `santa-scale` | `"1"` | Visual scale multiplier (`0.45` to `2.2`) for the sleigh convoy. |
+| `santa-message` | `""` | Optional callout badge text floating above the sleigh (for example `"Ho ho ho!"`). |
 | `z-index` | `"9990"` | CSS `z-index` for the fixed canvas overlay. |
 | `storage-key` | `"snow-drift-mode"` | `localStorage` key used to persist user mode selection. Pass `"none"` to disable persistence. |
 | `respect-reduced-motion` | `"true"` | Defaults to `"off"` when `prefers-reduced-motion: reduce` matches (unless the user explicitly selects an active mode). |
@@ -147,6 +158,16 @@ snow.triggerAvalanche();
 snow.triggerAvalanche(document.querySelector(".avatar"));
 snow.triggerAvalanche("all");
 
+// Summon an immediate Santa sleigh flyby with optional per-flight overrides
+snow.flySanta({
+  wake: true,
+  reindeer: 6,
+  elves: 4,
+  direction: "right",
+  scale: 1.15,
+  message: "Ho ho ho!",
+});
+
 // Clear all accumulated drifts immediately
 snow.clearDrifts();
 
@@ -160,6 +181,10 @@ snow.addEventListener("snow-drift:change", (e) => {
 
 snow.addEventListener("snow-drift:avalanche", (e) => {
   console.log("Avalanche sheared off:", e.detail.element, e.detail.shape);
+});
+
+snow.addEventListener("snow-drift:santa", (e) => {
+  console.log("Santa flyby:", e.detail.direction, e.detail.reindeer, e.detail.elves);
 });
 ```
 

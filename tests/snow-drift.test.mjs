@@ -23,6 +23,12 @@ import {
   shearAvalanche,
 } from "../src/physics.js";
 
+import {
+  createSantaFlight,
+  stepSantaFlight,
+  stepSantaDust,
+} from "../src/santa.js";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 
@@ -191,7 +197,34 @@ test("relaxRange smooths narrow spikes symmetrically without left/right directio
   }
 });
 
-test("Dist artifacts exist and minified bundle stays under 12 KB gzip budget", () => {
+test("Santa sleigh convoy spawns valid trajectories, gallops across viewport, and trails stardust", () => {
+  const dust = [];
+  const flight = createSantaFlight(
+    1280,
+    720,
+    { reindeer: 6, elves: 4, direction: "right", speed: 1.4, scale: 1.2, message: "Ho ho ho!" },
+    () => 0.5
+  );
+
+  assert.equal(flight.dir, 1);
+  assert.equal(flight.reindeer, 6);
+  assert.equal(flight.elves, 4);
+  assert.ok(flight.x < 0, "Rightward flight starts offscreen left");
+
+  let steps = 0;
+  while (stepSantaFlight(flight, dust, 200, () => 0.5) && steps < 2000) {
+    steps++;
+  }
+  assert.ok(flight.done, "Flight completes once past opposite edge");
+  assert.ok(steps > 50 && steps < 1500);
+  assert.ok(dust.length > 0, "Flight emits magic stardust trail");
+
+  const initialDust = dust.length;
+  for (let i = 0; i < 120; i++) stepSantaDust(dust, 0.5);
+  assert.ok(dust.length < initialDust, "Stardust particles fade and clean up");
+});
+
+test("Dist artifacts exist and minified bundle stays under 16 KB gzip budget", () => {
   for (const rel of [
     "dist/snow-drift.js",
     "dist/snow-drift.cjs",
@@ -206,7 +239,7 @@ test("Dist artifacts exist and minified bundle stays under 12 KB gzip budget", (
   const minBytes = readFileSync(resolve(root, "dist/snow-drift.min.js"));
   const gzBytes = gzipSync(minBytes, { level: 9 });
   assert.ok(
-    gzBytes.length < 12 * 1024,
-    `Expected gzipped bundle < 12 KB, got ${gzBytes.length} bytes`
+    gzBytes.length < 16 * 1024,
+    `Expected gzipped bundle < 16 KB, got ${gzBytes.length} bytes`
   );
 });

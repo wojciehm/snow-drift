@@ -212,6 +212,51 @@
       transition: transform 0.16s var(--ease-out), border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
     }
 
+    .santa-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      margin-bottom: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+    }
+
+    .santa-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .ctrl-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.84rem;
+      color: var(--ink-Secondary);
+    }
+
+    .ctrl-field select,
+    .ctrl-field input {
+      min-height: 36px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--ink);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.82rem;
+    }
+
+    .ctrl-field input {
+      width: 128px;
+    }
+
     .dock-btn:hover {
       border-color: var(--accent);
       color: var(--accent);
@@ -369,7 +414,7 @@
     <header class="topbar">
       <div class="brand-tag">
         <span class="brand-dot" aria-hidden="true"></span>
-        <span>&lt;snow-drift&gt; v1.0.1 · 9.6 KB brotli · MIT</span>
+        <span>&lt;snow-drift&gt; v1.1.0 · Zero-Dependency Web Component · MIT</span>
       </div>
       <nav class="topbar-links" aria-label="Project links">
         <a class="pill-link snow-surface" href="https://github.com/wojciehm/snow-drift">GitHub Repo</a>
@@ -406,6 +451,42 @@
         <button type="button" class="dock-btn" id="btn-clear">Clear Drifts</button>
         <button type="button" class="dock-btn" id="btn-theme">Light Theme</button>
       </div>
+    </section>
+
+    <section class="santa-bar snow-surface" aria-label="Santa sleigh convoy controls">
+      <div class="santa-controls">
+        <button type="button" class="dock-btn" id="btn-santa" aria-pressed="true">
+          Summon Santa Sleigh
+        </button>
+        <label class="ctrl-field" for="sel-reindeer">
+          <span>Reindeer</span>
+          <select id="sel-reindeer">
+            <option value="1">1 (Rudolph)</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4" selected>4</option>
+            <option value="6">6</option>
+            <option value="9">9 (Full Team)</option>
+          </select>
+        </label>
+        <label class="ctrl-field" for="sel-elves">
+          <span>Elves</span>
+          <select id="sel-elves">
+            <option value="0">0</option>
+            <option value="1">1 (Sack)</option>
+            <option value="2">2 (Sleigh)</option>
+            <option value="3" selected>3 (+Toboggan)</option>
+            <option value="5">5 (+Full Toboggan)</option>
+          </select>
+        </label>
+        <label class="ctrl-field" for="inp-santa-msg">
+          <span>Banner</span>
+          <input id="inp-santa-msg" type="text" value="Ho ho ho!" maxlength="36" />
+        </label>
+      </div>
+      <button type="button" class="dock-btn" id="btn-auto-santa" aria-pressed="true">
+        Auto Flybys: On
+      </button>
     </section>
 
     <main class="cascade-grid">
@@ -457,7 +538,9 @@
 <span class="tok-tag">&lt;snow-drift</span>
   <span class="tok-attr">surfaces</span>=<span class="tok-str">"article, .card, .avatar"</span>
   <span class="tok-attr">text-surfaces</span>=<span class="tok-str">"h1"</span>
-  <span class="tok-attr">mode</span>=<span class="tok-str">"normal"</span>
+  <span class="tok-attr">santa</span>
+  <span class="tok-attr">santa-reindeer</span>=<span class="tok-str">"4"</span>
+  <span class="tok-attr">santa-elves</span>=<span class="tok-str">"3"</span>
   <span class="tok-attr">controls</span>
 <span class="tok-tag">&gt;&lt;/snow-drift&gt;</span></code></pre>
     </section>
@@ -474,6 +557,11 @@
     text-surfaces=".hero-headline"
     mode="normal"
     preseed="0.62"
+    santa="frequent"
+    santa-reindeer="4"
+    santa-elves="3"
+    santa-scale="1.15"
+    santa-message="Ho ho ho!"
     storage-key="none"
     respect-reduced-motion="false"
     controls
@@ -553,6 +641,58 @@
           }, 1600);
         } catch (_) {}
       });
+
+      const btnSanta = document.getElementById("btn-santa");
+      const btnAutoSanta = document.getElementById("btn-auto-santa");
+      const selReindeer = document.getElementById("sel-reindeer");
+      const selElves = document.getElementById("sel-elves");
+      const inpSantaMsg = document.getElementById("inp-santa-msg");
+
+      function syncSantaAttrs() {
+        snow.setAttribute("santa-reindeer", selReindeer.value);
+        snow.setAttribute("santa-elves", selElves.value);
+        snow.setAttribute("santa-message", inpSantaMsg.value);
+      }
+
+      selReindeer.addEventListener("change", syncSantaAttrs);
+      selElves.addEventListener("change", syncSantaAttrs);
+      inpSantaMsg.addEventListener("input", syncSantaAttrs);
+
+      btnSanta.addEventListener("click", () => {
+        syncSantaAttrs();
+        snow.flySanta({
+          wake: true,
+          reindeer: Number(selReindeer.value),
+          elves: Number(selElves.value),
+          message: inpSantaMsg.value,
+        });
+        syncButtons(snow.mode);
+      });
+
+      btnAutoSanta.addEventListener("click", () => {
+        const currentlyOn = snow.getAttribute("santa") !== "off";
+        snow.setAttribute("santa", currentlyOn ? "off" : "frequent");
+        btnAutoSanta.setAttribute("aria-pressed", String(!currentlyOn));
+        btnAutoSanta.textContent = !currentlyOn ? "Auto Flybys: On" : "Auto Flybys: Off";
+      });
+
+      // Launch a welcome flyby shortly after load so visitors see the convoy right away
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("preview") === "1") {
+        setTimeout(() => {
+          snow.flySanta({
+            wake: true,
+            direction: "right",
+            scale: 1.24,
+            altitude: 108,
+            progress: 0.62,
+          });
+        }, 250);
+      } else {
+        setTimeout(() => {
+          snow.flySanta({ wake: true, direction: "right" });
+        }, 900);
+      }
     })();
   </script>
 </body>
