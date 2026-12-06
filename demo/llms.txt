@@ -1,0 +1,90 @@
+# @wojcieh/snow-drift (<snow-drift>)
+
+> Zero-dependency (`13.2 KB` brotli) Web Component for realistic winter snowfall, 1D heightmap DOM snowdrifts, circular `border-radius` snow caps, glyph-contour headline drifts, wind gusts, chain-reaction avalanches, snowplow pointer carving, and a configurable procedural Canvas 2D Santa sleigh convoy. SSR-safe and framework-agnostic (HTML, Hugo, Astro, WordPress, Vite, Next.js, React, Vue, Svelte).
+
+- Repository: https://github.com/wojciehm/snow-drift
+- npm Package: https://www.npmjs.com/package/@wojcieh/snow-drift
+- Live Playground: https://wojciehm.github.io/snow-drift/
+- Agent Skill (`npx skills`): `npx skills add wojciehm/snow-drift`
+- License: MIT
+
+## Quickstart
+
+### CDN / Static HTML
+
+```html
+<script type="module" src="https://unpkg.com/@wojcieh/snow-drift"></script>
+<snow-drift
+  surfaces="article, .card, .avatar"
+  text-surfaces="h1"
+  santa
+  santa-reindeer="4"
+  santa-elves="3"
+  santa-message="Ho ho ho!"
+  controls
+></snow-drift>
+```
+
+### npm / Bundlers
+
+```bash
+npm install @wojcieh/snow-drift
+```
+
+```js
+import "@wojcieh/snow-drift";
+```
+
+### Custom Toggle Button Binding
+
+```html
+<button type="button" data-snow-drift-toggle>
+  ❄️ <span data-snow-drift-label>Snow: Normal</span>
+</button>
+<snow-drift surfaces=".card, .avatar"></snow-drift>
+```
+
+## HTML Attributes
+
+- `mode`: `"normal"` | `"blizzard"` | `"light"` | `"off"` (default `"normal"`)
+- `surfaces`: CSS selector for cards, pills, and avatars (`border-radius: 50%` automatically computes `sqrt(R^2 - x^2)` curved caps)
+- `text-surfaces`: CSS selector for headings where snow settles along word ascender/x-height contours
+- `floor`: `"true"` | `"false"` (default `"true"`)
+- `bury`: `"blizzard"` | `"true"` | `"false"` (default `"blizzard"`, uncapped viewport drift during Blizzard)
+- `avalanches`: `"true"` | `"false"` (default `"true"`)
+- `interactive`: `"true"` | `"false"` (default `"true"`, cursor flake repulsion and snowplow carving)
+- `controls`: boolean attribute for built-in Shadow DOM floating toggle pill
+- `controls-position`: `"bottom-right"` | `"bottom-left"` | `"top-right"` | `"top-left"`
+- `toggle-selector`: CSS selector for custom light-DOM toggle buttons (`[data-snow-drift-toggle]` auto-binds)
+- `theme`: `"auto"` | `"dark"` | `"light"` (default `"auto"`)
+- `density`: `"0.15"`..`"4"` (default `"1"`)
+- `wind`: `"0"`..`"4"` (default `"1"`)
+- `preseed`: `"0.05"`..`"1"` (pre-fills snowdrifts on load)
+- `santa`: boolean / `"on"` (~28s) | `"frequent"` (~11s) | `"off"`
+- `santa-interval`: seconds between automatic sleigh flybys (`0` = manual only)
+- `santa-reindeer`: `"1"`..`"9"` (default `"3"`, Rudolph with glowing red nose leads)
+- `santa-elves`: `"0"`..`"5"` (default `"2"`, `>= 3` attaches a towed wooden mini-toboggan)
+- `santa-speed`: `"0.35"`..`"3"` (default `"1"`)
+- `santa-scale`: `"0.45"`..`"2.2"` (default `"1"`)
+- `santa-message`: optional banner text above sleigh (e.g. `"Ho ho ho!"`)
+- `z-index`: CSS z-index (default `"9990"`)
+- `storage-key`: `localStorage` key (default `"snow-drift-mode"`, `"none"` disables)
+- `respect-reduced-motion`: `"true"` | `"false"` (default `"true"`)
+
+## Per-Element Overrides
+
+- `data-snow-shape="circle|pill|flat"`
+- `data-snow-max-height="24"`
+- `data-snow-ignore`
+
+## JavaScript Methods & CustomEvents
+
+- `snow.mode` (getter/setter)
+- `snow.active` (readonly boolean)
+- `snow.cycleMode()` -> cycles `normal -> blizzard -> light -> off`
+- `snow.seedDrifts(fraction = 0.65)`
+- `snow.triggerAvalanche(targetElement | "all")`
+- `snow.flySanta({ wake, reindeer, elves, speed, scale, direction, message, altitude, progress })`
+- `snow.clearDrifts()`
+- `snow.refresh()`
+- Events: `snow-drift:change`, `snow-drift:avalanche`, `snow-drift:santa`

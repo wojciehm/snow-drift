@@ -192,6 +192,18 @@ TypeScript declarations (`dist/snow-drift.d.ts`) are bundled out of the box, inc
 
 ---
 
+## AI Coding Agents (`npx skills` & `llms.txt`)
+
+`snow-drift` ships with an official Agent Skill ([`skills/snow-drift/SKILL.md`](skills/snow-drift/SKILL.md)) and machine-readable [`llms.txt`](https://wojciehm.github.io/snow-drift/llms.txt) for AI coding assistants (Google Antigravity, Claude Code, Cursor, Gemini CLI, Windsurf):
+
+```bash
+npx skills add wojciehm/snow-drift
+```
+
+Or point any LLM directly at `https://wojciehm.github.io/snow-drift/llms.txt`.
+
+---
+
 ## Development & Tests
 
 ```bash

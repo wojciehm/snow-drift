@@ -45,6 +45,7 @@ await Promise.all([
 
 copyFileSync(resolve(root, "src/snow-drift.d.ts"), resolve(distDir, "snow-drift.d.ts"));
 copyFileSync(resolve(distDir, "snow-drift.min.js"), resolve(demoDir, "snow-drift.min.js"));
+copyFileSync(resolve(root, "llms.txt"), resolve(demoDir, "llms.txt"));
 
 const minBuf = readFileSync(resolve(distDir, "snow-drift.min.js"));
 const gzBuf = gzipSync(minBuf, { level: 9 });

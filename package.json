@@ -58,6 +58,8 @@
   "files": [
     "dist",
     "src",
+    "skills",
+    "llms.txt",
     "LICENSE",
     "README.md"
   ],
