@@ -1,0 +1,57 @@
+import { build } from "esbuild";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { gzipSync, brotliCompressSync } from "node:zlib";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const distDir = resolve(root, "dist");
+const demoDir = resolve(root, "demo");
+
+mkdirSync(distDir, { recursive: true });
+mkdirSync(demoDir, { recursive: true });
+
+const banner = `/*! snow-drift v1.0.0 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */`;
+
+await Promise.all([
+  build({
+    entryPoints: [resolve(root, "src/snow-drift.js")],
+    outfile: resolve(distDir, "snow-drift.js"),
+    bundle: true,
+    format: "esm",
+    target: ["es2020"],
+    banner: { js: banner },
+  }),
+  build({
+    entryPoints: [resolve(root, "src/snow-drift.js")],
+    outfile: resolve(distDir, "snow-drift.cjs"),
+    bundle: true,
+    format: "cjs",
+    target: ["es2020"],
+    banner: { js: banner },
+  }),
+  build({
+    entryPoints: [resolve(root, "src/snow-drift.js")],
+    outfile: resolve(distDir, "snow-drift.min.js"),
+    bundle: true,
+    minify: true,
+    mangleProps: /^_[^_]/,
+    format: "iife",
+    globalName: "SnowDrift",
+    target: ["es2020"],
+    banner: { js: banner },
+  }),
+]);
+
+copyFileSync(resolve(root, "src/snow-drift.d.ts"), resolve(distDir, "snow-drift.d.ts"));
+copyFileSync(resolve(distDir, "snow-drift.min.js"), resolve(demoDir, "snow-drift.min.js"));
+
+const minBuf = readFileSync(resolve(distDir, "snow-drift.min.js"));
+const gzBuf = gzipSync(minBuf, { level: 9 });
+const brBuf = brotliCompressSync(minBuf);
+
+console.log(
+  `Built snow-drift bundles: raw=${(minBuf.length / 1024).toFixed(2)} KB | gzip=${(
+    gzBuf.length / 1024
+  ).toFixed(2)} KB | brotli=${(brBuf.length / 1024).toFixed(2)} KB`
+);

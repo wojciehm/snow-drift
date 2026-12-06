@@ -1,0 +1,324 @@
+/**
+ * Pure geometry and snowdrift physics primitives for <snow-drift>.
+ * Kept DOM-independent so every mathematical invariant can be unit-tested in Node.js.
+ */
+
+export const BIN_PX = 5;
+export const MODES = ["normal", "blizzard", "light", "off"];
+
+export const MODE_CONFIGS = {
+  blizzard: {
+    minMult: 2.1,
+    maxMult: 3.1,
+    speedMult: 1.85,
+    depositMult: 1.45,
+    gustMinWait: 90,
+    gustMaxWait: 240,
+    gustStrengthMin: 1.5,
+    gustStrengthMax: 3.4,
+  },
+  light: {
+    minMult: 0.35,
+    maxMult: 0.65,
+    speedMult: 0.82,
+    depositMult: 0.75,
+    gustMinWait: 520,
+    gustMaxWait: 1100,
+    gustStrengthMin: 0.35,
+    gustStrengthMax: 0.95,
+  },
+  normal: {
+    minMult: 0.62,
+    maxMult: 1.55,
+    speedMult: 1.0,
+    depositMult: 1.05,
+    gustMinWait: 300,
+    gustMaxWait: 780,
+    gustStrengthMin: 0.65,
+    gustStrengthMax: 2.05,
+  },
+};
+
+export function modeConfig(mode) {
+  return MODE_CONFIGS[mode] || MODE_CONFIGS.normal;
+}
+
+/**
+ * Parses a computed CSS border-radius token ("50%", "9999px", "24px 12px") into pixels.
+ */
+export function parseBorderRadiusPx(rawValue, referenceSize) {
+  if (!rawValue || typeof rawValue !== "string") return 0;
+  const firstToken = rawValue.trim().split(/\s+/)[0] || "";
+  const num = parseFloat(firstToken);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  if (firstToken.endsWith("%")) {
+    return (num / 100) * Math.max(0, referenceSize);
+  }
+  return num;
+}
+
+/**
+ * Classifies a DOM surface into "circle", "pill", or "flat" based on dimensions
+ * and computed top border-radius values (or an explicit data-snow-shape override).
+ */
+export function classifySurfaceShape(
+  width,
+  height,
+  topLeftRadiusPx,
+  topRightRadiusPx,
+  explicitShape = ""
+) {
+  const clean = String(explicitShape || "").trim().toLowerCase();
+  if (clean === "circle" || clean === "pill" || clean === "flat") {
+    return clean;
+  }
+  const minDim = Math.min(width, height);
+  if (minDim <= 0) return "flat";
+  const avgR =
+    (Math.min(topLeftRadiusPx, width * 0.5) +
+      Math.min(topRightRadiusPx, width * 0.5)) *
+    0.5;
+  const aspect = width / Math.max(1, height);
+
+  if (minDim >= 36 && aspect >= 0.78 && aspect <= 1.28 && avgR >= minDim * 0.42) {
+    return "circle";
+  }
+  if (avgR >= height * 0.36) {
+    return "pill";
+  }
+  return "flat";
+}
+
+/**
+ * Allocates or smoothly resamples a 1D heightmap array when element width changes.
+ */
+export function ensureBinsArray(prev, width, binPx = BIN_PX) {
+  const n = Math.max(8, Math.ceil(width / binPx) + 1);
+  if (prev instanceof Float32Array && Math.abs(prev.length - n) <= 2) {
+    return prev;
+  }
+  const next = new Float32Array(n);
+  if (prev && prev.length > 0) {
+    for (let i = 0; i < n; i++) {
+      const oldIdx = Math.min(
+        prev.length - 1,
+        Math.floor((i / n) * prev.length)
+      );
+      next[i] = prev[oldIdx];
+    }
+  }
+  return next;
+}
+
+/**
+ * Computes the baseline Y coordinate of a surface at a specific horizontal bin.
+ * - "circle": true upper circular arc y(x) = top + R - sqrt(R^2 - x^2)
+ * - "text" (baseProfile): glyph ascender / x-height ink contour
+ * - "flat" / "pill": flat top edge
+ */
+export function baseSurfaceY(surf, binIdx, binPx = BIN_PX) {
+  if (surf.shape === "circle") {
+    const xRel = binIdx * binPx - surf.radius;
+    const clamped = Math.max(
+      -surf.radius * 0.92,
+      Math.min(surf.radius * 0.92, xRel)
+    );
+    const dyArc = Math.sqrt(
+      Math.max(0, surf.radius * surf.radius - clamped * clamped)
+    );
+    return surf.top + surf.radius - dyArc + 1.5;
+  }
+  if (surf.baseProfile) {
+    const idx = Math.max(0, Math.min(surf.baseProfile.length - 1, binIdx));
+    return surf.top + surf.baseProfile[idx] + 0.5;
+  }
+  return surf.top + 1;
+}
+
+/**
+ * Local snow-retention factor [0..1] based on surface curvature and corner proximity.
+ */
+export function slopeFactor(surf, binIdx, binPx = BIN_PX) {
+  if (surf.shape === "circle") {
+    const nx = (binIdx * binPx - surf.radius) / Math.max(1, surf.radius);
+    const c = Math.max(0, 1 - nx * nx * 1.35);
+    return Math.pow(c, 0.75);
+  }
+  if (binIdx - surf.minBin < 3) return (binIdx - surf.minBin + 1) * 0.28;
+  if (surf.maxBin - binIdx < 3) return (surf.maxBin - binIdx + 1) * 0.28;
+  return 1;
+}
+
+/**
+ * Deposits a landed snowflake onto a surface's 1D heightmap using a Gaussian kernel
+ * and 3-tap smoothing pass so drifts form organic mounds rather than jagged spikes.
+ */
+export function depositOnSurface(surf, localBinFloat, radius, mult = 1, binPx = BIN_PX) {
+  if (surf.maxBin <= surf.minBin) return;
+  const arr = surf.bins;
+  const c = Math.max(surf.minBin, Math.min(surf.maxBin, Math.round(localBinFloat)));
+  const shapeBoost = surf.shape === "circle" ? 0.72 : surf.baseProfile ? 0.56 : 0.6;
+  const amount = radius * shapeBoost * mult;
+
+  for (let k = -4; k <= 4; k++) {
+    const idx = c + k;
+    if (idx < surf.minBin || idx > surf.maxBin) continue;
+    const sf = slopeFactor(surf, idx, binPx);
+    const cap = surf.maxH * 1.08 * Math.max(0.22, sf);
+    const weight = Math.exp(-(k * k) / 6.5) * sf;
+    arr[idx] = Math.min(cap, arr[idx] + amount * weight);
+  }
+
+  const sStart = Math.max(surf.minBin + 1, c - 5);
+  const sEnd = Math.min(surf.maxBin, c + 5);
+  for (let s = sStart; s < sEnd; s++) {
+    arr[s] = (arr[s - 1] + arr[s] * 2.4 + arr[s + 1]) / 4.4;
+  }
+  arr[surf.minBin] *= 0.35;
+  arr[surf.maxBin] *= 0.35;
+}
+
+/**
+ * Deposits snow onto the viewport floor heightmap.
+ */
+export function depositBottom(bottomBins, localBinFloat, radius, maxH, mult = 1) {
+  const minBin = 0;
+  const maxBin = bottomBins.length - 1;
+  if (maxBin <= minBin) return;
+  const c = Math.max(minBin, Math.min(maxBin, Math.round(localBinFloat)));
+  const amount = radius * 0.54 * mult;
+
+  for (let k = -4; k <= 4; k++) {
+    const idx = c + k;
+    if (idx < minBin || idx > maxBin) continue;
+    const weight = Math.exp(-(k * k) / 6.5);
+    bottomBins[idx] = Math.min(maxH, bottomBins[idx] + amount * weight);
+  }
+
+  const sStart = Math.max(minBin + 1, c - 6);
+  const sEnd = Math.min(maxBin, c + 6);
+  for (let s = sStart; s < sEnd; s++) {
+    bottomBins[s] =
+      (bottomBins[s - 1] + bottomBins[s] * 2 + bottomBins[s + 1]) * 0.25;
+  }
+}
+
+/**
+ * Checks whether a surface snowbank has exceeded its slope-adjusted stability threshold.
+ * Returns { peakIdx, ratio } or null if stable.
+ */
+export function findAvalanchePeak(surf, windCurrent = 0, binPx = BIN_PX) {
+  const gustPush = Math.abs(windCurrent) > 1.35 ? 0.84 : 0.93;
+  const threshold = surf.maxH * gustPush;
+  let bestIdx = -1;
+  let bestRatio = 0;
+
+  for (let b = surf.minBin + 1; b < surf.maxBin; b++) {
+    const localCap = Math.max(
+      4.5,
+      surf.maxH * Math.max(0.32, slopeFactor(surf, b, binPx))
+    );
+    const ratio = surf.bins[b] / (localCap * gustPush);
+    if (
+      surf.bins[b] >= Math.min(threshold, localCap * gustPush) &&
+      ratio > bestRatio
+    ) {
+      bestRatio = ratio;
+      bestIdx = b;
+    }
+  }
+
+  if (bestIdx === -1) return null;
+  return { peakIdx: bestIdx, ratio: bestRatio };
+}
+
+/**
+ * Shears an overloaded snow slab off a surface, smooths the remaining snowbank
+ * so it looks naturally slumped, and returns falling snow chunks.
+ */
+export function shearAvalanche(
+  surf,
+  peakIdx,
+  windCurrent = 0,
+  binPx = BIN_PX,
+  chunkBudget = 80,
+  rng = Math.random
+) {
+  const arr = surf.bins;
+  const span =
+    surf.shape === "circle"
+      ? 10
+      : Math.min(
+          26,
+          Math.max(11, Math.round((surf.maxBin - surf.minBin) * 0.32))
+        );
+  const sBin = Math.max(surf.minBin, peakIdx - span);
+  const eBin = Math.min(surf.maxBin, peakIdx + span);
+
+  const midBin = (surf.minBin + surf.maxBin) * 0.5;
+  let slideDir = 0;
+  if (surf.shape === "circle") {
+    if (Math.abs(peakIdx - midBin) > 1.5) slideDir = peakIdx > midBin ? 1 : -1;
+    else {
+      slideDir =
+        Math.abs(windCurrent) > 0.25
+          ? windCurrent > 0
+            ? 1
+            : -1
+          : rng() < 0.5
+          ? -1
+          : 1;
+    }
+  } else {
+    if (peakIdx - surf.minBin < 9) slideDir = -1;
+    else if (surf.maxBin - peakIdx < 9) slideDir = 1;
+    else {
+      slideDir =
+        Math.abs(windCurrent) > 0.35
+          ? windCurrent > 0
+            ? 0.65
+            : -0.65
+          : -0.35 + rng() * 0.7;
+    }
+  }
+
+  const spawned = [];
+  for (let b = sBin; b <= eBin; b++) {
+    const hVal = arr[b];
+    if (hVal < 2.2) continue;
+    const distRatio = 1 - Math.abs(b - peakIdx) / (span + 1);
+    const shedFraction = Math.max(0.25, Math.min(0.86, 0.85 * distRatio + 0.12));
+    const shedH = hVal * shedFraction;
+    arr[b] = hVal - shedH;
+
+    const numChunks = Math.min(3, Math.max(1, Math.round(shedH / 4.2)));
+    const baseY = baseSurfaceY(surf, b, binPx);
+    const xPos = surf.left + b * binPx;
+
+    for (let c = 0; c < numChunks; c++) {
+      if (spawned.length >= chunkBudget) break;
+      spawned.push({
+        x: xPos + (-2 + rng() * 4),
+        y: baseY - rng() * hVal * 0.8 + 2,
+        r: 1.5 + rng() * 2.5,
+        vx:
+          slideDir * (0.45 + rng() * 1.15) +
+          windCurrent * 0.22 +
+          (-0.25 + rng() * 0.5),
+        vy: 0.35 + rng() * 1.05,
+        alpha: 0.68 + rng() * 0.26,
+        originEl: surf.el || null,
+      });
+    }
+  }
+
+  for (let pass = 0; pass < 2; pass++) {
+    const start = Math.max(surf.minBin + 1, sBin - 2);
+    const end = Math.min(surf.maxBin, eBin + 2);
+    for (let s = start; s < end; s++) {
+      arr[s] = (arr[s - 1] + arr[s] * 2 + arr[s + 1]) * 0.25;
+    }
+  }
+
+  return spawned;
+}

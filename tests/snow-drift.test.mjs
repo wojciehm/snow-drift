@@ -1,0 +1,187 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+import { createRequire } from "node:module";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  BIN_PX,
+  MODES,
+  modeConfig,
+  parseBorderRadiusPx,
+  classifySurfaceShape,
+  ensureBinsArray,
+  baseSurfaceY,
+  slopeFactor,
+  depositOnSurface,
+  depositBottom,
+  findAvalanchePeak,
+  shearAvalanche,
+} from "../src/physics.js";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const require = createRequire(import.meta.url);
+
+test("SSR safety: ESM and CJS bundles import cleanly in Node without DOM globals", async () => {
+  const esmMod = await import("../dist/snow-drift.js");
+  assert.equal(typeof esmMod.SnowDriftElement, "function");
+  assert.equal(typeof esmMod.defineSnowDrift, "function");
+  assert.deepEqual(esmMod.MODES, ["normal", "blizzard", "light", "off"]);
+
+  const cjsMod = require("../dist/snow-drift.cjs");
+  assert.equal(typeof cjsMod.SnowDriftElement, "function");
+  assert.equal(typeof cjsMod.defineSnowDrift, "function");
+  assert.equal(cjsMod.BIN_PX, 5);
+});
+
+test("parseBorderRadiusPx handles px, percentages, and multi-token CSS values", () => {
+  assert.equal(parseBorderRadiusPx("50%", 80), 40);
+  assert.equal(parseBorderRadiusPx("9999px", 80), 9999);
+  assert.equal(parseBorderRadiusPx("24px 12px", 200), 24);
+  assert.equal(parseBorderRadiusPx("0px", 100), 0);
+  assert.equal(parseBorderRadiusPx("", 100), 0);
+});
+
+test("classifySurfaceShape distinguishes circles, pills, flat cards, and explicit overrides", () => {
+  assert.equal(classifySurfaceShape(88, 88, 44, 44), "circle");
+  assert.equal(classifySurfaceShape(96, 92, 9999, 9999), "circle");
+  assert.equal(classifySurfaceShape(180, 42, 999, 999), "pill");
+  assert.equal(classifySurfaceShape(420, 220, 12, 12), "flat");
+  assert.equal(classifySurfaceShape(300, 120, 8, 8, "circle"), "circle");
+});
+
+test("Circular surface geometry computes true upper arc and edge slope taper", () => {
+  const radius = 50;
+  const bins = ensureBinsArray(null, radius * 2, BIN_PX);
+  const surf = {
+    shape: "circle",
+    top: 100,
+    left: 40,
+    radius,
+    maxH: 16,
+    bins,
+    minBin: 2,
+    maxBin: bins.length - 3,
+  };
+
+  const centerBin = Math.round(radius / BIN_PX); // xRel = 0 (12 o'clock)
+  const flankBin = 2; // near left flank
+
+  const yTop = baseSurfaceY(surf, centerBin, BIN_PX);
+  const yFlank = baseSurfaceY(surf, flankBin, BIN_PX);
+  assert.ok(Math.abs(yTop - 101.5) < 0.01, `Expected ~101.5 at apex, got ${yTop}`);
+  assert.ok(yFlank > yTop + 18, `Expected circular arc to drop on flank (${yFlank} vs ${yTop})`);
+
+  const sfCenter = slopeFactor(surf, centerBin, BIN_PX);
+  const sfFlank = slopeFactor(surf, flankBin, BIN_PX);
+  assert.equal(sfCenter, 1);
+  assert.ok(sfFlank < 0.45, `Expected steep flank to have low retention, got ${sfFlank}`);
+});
+
+test("Glyph-contour text surface follows per-bin ink baseline profile", () => {
+  const baseProfile = new Float32Array([8, 8, 2, 2, 10, 10]);
+  const surf = {
+    shape: "text",
+    top: 200,
+    left: 50,
+    baseProfile,
+    bins: new Float32Array(6),
+    minBin: 1,
+    maxBin: 4,
+  };
+
+  assert.equal(baseSurfaceY(surf, 1, BIN_PX), 208.5);
+  assert.equal(baseSurfaceY(surf, 2, BIN_PX), 202.5);
+  assert.equal(baseSurfaceY(surf, 4, BIN_PX), 210.5);
+});
+
+test("ensureBinsArray preserves accumulated snow across responsive width changes", () => {
+  const initial = ensureBinsArray(null, 200, BIN_PX);
+  for (let i = 4; i < initial.length - 4; i++) initial[i] = 12;
+
+  const resized = ensureBinsArray(initial, 320, BIN_PX);
+  assert.ok(resized.length > initial.length);
+  const midVal = resized[Math.floor(resized.length / 2)];
+  assert.equal(midVal, 12);
+});
+
+test("depositOnSurface and depositBottom build smooth capped mounds without NaN", () => {
+  const bins = ensureBinsArray(null, 240, BIN_PX);
+  const surf = {
+    shape: "flat",
+    top: 150,
+    left: 20,
+    radius: 0,
+    maxH: 20,
+    bins,
+    minBin: 2,
+    maxBin: bins.length - 3,
+  };
+
+  for (let i = 0; i < 60; i++) {
+    depositOnSurface(surf, 24, 2.5, modeConfig("blizzard").depositMult, BIN_PX);
+  }
+
+  for (let i = 0; i < bins.length; i++) {
+    assert.ok(Number.isFinite(bins[i]) && bins[i] >= 0);
+    assert.ok(bins[i] <= surf.maxH * 1.09);
+  }
+  assert.ok(bins[24] > 14, "Expected substantial snow mound around impact bin");
+  assert.ok(bins[24] > bins[10], "Expected mound peak to exceed distant bins");
+
+  const floor = ensureBinsArray(null, 300, BIN_PX);
+  for (let i = 0; i < 20; i++) {
+    depositBottom(floor, 30, 2.2, 48, 1.0);
+  }
+  assert.ok(floor[30] > 4);
+});
+
+test("Avalanche detection responds to wind gusts and shears overloaded snow slabs", () => {
+  const bins = ensureBinsArray(null, 220, BIN_PX);
+  const surf = {
+    shape: "flat",
+    top: 120,
+    left: 40,
+    radius: 0,
+    maxH: 20,
+    bins,
+    minBin: 2,
+    maxBin: bins.length - 3,
+  };
+
+  // At 17.4px (87% of maxH), calm air (0.93 threshold = 18.6px) stays stable,
+  // while a strong wind gust (0.84 threshold = 16.8px) triggers an avalanche!
+  for (let b = 12; b <= 24; b++) bins[b] = 17.4;
+
+  assert.equal(findAvalanchePeak(surf, 0.1, BIN_PX), null);
+  const gustHit = findAvalanchePeak(surf, 2.1, BIN_PX);
+  assert.ok(gustHit !== null, "Strong wind gust should destabilize near-capacity drift");
+  assert.ok(gustHit.ratio >= 1.0);
+
+  const beforePeak = bins[gustHit.peakIdx];
+  const chunks = shearAvalanche(surf, gustHit.peakIdx, 2.1, BIN_PX, 60, () => 0.5);
+  assert.ok(chunks.length > 0, "Avalanche should emit falling snow chunks");
+  assert.ok(bins[gustHit.peakIdx] < beforePeak * 0.5, "Peak height should drop after shear");
+});
+
+test("Dist artifacts exist and minified bundle stays under 12 KB gzip budget", () => {
+  for (const rel of [
+    "dist/snow-drift.js",
+    "dist/snow-drift.cjs",
+    "dist/snow-drift.min.js",
+    "dist/snow-drift.d.ts",
+    "demo/snow-drift.min.js",
+  ]) {
+    const p = resolve(root, rel);
+    assert.ok(existsSync(p), `Missing build output: ${rel}`);
+  }
+
+  const minBytes = readFileSync(resolve(root, "dist/snow-drift.min.js"));
+  const gzBytes = gzipSync(minBytes, { level: 9 });
+  assert.ok(
+    gzBytes.length < 12 * 1024,
+    `Expected gzipped bundle < 12 KB, got ${gzBytes.length} bytes`
+  );
+});

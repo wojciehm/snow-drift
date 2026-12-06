@@ -1,0 +1,73 @@
+{
+  "name": "snow-drift",
+  "version": "1.0.0",
+  "description": "Zero-dependency <snow-drift> Web Component with real DOM drift accumulation, circular border-radius snow caps, glyph-contour headline snowbanks, wind gusts, chain-reaction avalanches, and cursor snow-clearing.",
+  "keywords": [
+    "snow",
+    "snowfall",
+    "snowdrift",
+    "winter",
+    "christmas",
+    "web-component",
+    "custom-element",
+    "canvas",
+    "particles",
+    "physics",
+    "zero-dependency",
+    "hugo",
+    "astro",
+    "react",
+    "vue"
+  ],
+  "homepage": "https://wojciehm.github.io/snow-drift/",
+  "bugs": {
+    "url": "https://github.com/wojciehm/snow-drift/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wojciehm/snow-drift.git"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Wojciech Marusiak",
+    "url": "https://www.wojcieh.net"
+  },
+  "type": "module",
+  "sideEffects": true,
+  "main": "./dist/snow-drift.cjs",
+  "module": "./dist/snow-drift.js",
+  "unpkg": "./dist/snow-drift.min.js",
+  "jsdelivr": "./dist/snow-drift.min.js",
+  "types": "./dist/snow-drift.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/snow-drift.d.ts",
+      "import": "./dist/snow-drift.js",
+      "require": "./dist/snow-drift.cjs",
+      "default": "./dist/snow-drift.js"
+    },
+    "./physics": {
+      "import": "./src/physics.js",
+      "default": "./src/physics.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "size": "node scripts/build.mjs --report",
+    "prepublishOnly": "npm test"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

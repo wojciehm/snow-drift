@@ -58,3 +58,8 @@ GeoLite2/
 
 # --- Tools Cache ---
 .cache_ggshield
+
+# --- Node.js / Package Build ---
+node_modules/
+coverage/
+*.tgz
