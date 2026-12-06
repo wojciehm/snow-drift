@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v1.2.0 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v1.2.1 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -396,14 +396,16 @@ function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.random) {
   const climbSlope = -0.06 + rng() * 0.12;
   const baseSpeed = 2.55 + rng() * 0.65;
   const giftMode = normalizeGiftMode(opts.gifts);
-  const dropPoints = [];
+  const dropXs = [];
   if (giftMode !== "off") {
-    const count = giftMode === "rain" ? 7 + Math.floor(rng() * 4) : giftMode === "rare" ? rng() < 0.75 ? 1 : 0 : 2 + Math.floor(rng() * 2);
+    const count = giftMode === "rain" ? 8 + Math.floor(rng() * 4) : giftMode === "rare" ? 1 : 3;
+    const usableW = Math.max(120, viewportW - 140);
     for (let i = 0; i < count; i++) {
-      const slotStart = 0.14 + 0.72 * i / Math.max(1, count);
-      const slotSpan = 0.68 / Math.max(1, count);
-      dropPoints.push(slotStart + rng() * slotSpan);
+      const slotStart = 70 + usableW * i / count;
+      const slotSpan = usableW / count * 0.85;
+      dropXs.push(slotStart + rng() * slotSpan);
     }
+    dropXs.sort((a, b) => dir === 1 ? a - b : b - a);
   }
   return {
     x: startX,
@@ -412,6 +414,7 @@ function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.random) {
     baseY,
     startX,
     endX,
+    viewportW,
     dir,
     scale,
     reindeer,
@@ -427,7 +430,7 @@ function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.random) {
     gallopPhase: rng() * Math.PI * 2,
     tick: 0,
     giftMode,
-    dropPoints,
+    dropXs,
     nextDropIdx: 0,
     message: opts.message !== void 0 ? String(opts.message) : "",
     done: false
@@ -435,7 +438,7 @@ function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.random) {
 }
 function createGiftObject(x, y, vx, vy, scale = 1, rng = Math.random) {
   const pal = GIFT_PALETTES[Math.floor(rng() * GIFT_PALETTES.length)];
-  const size = (10.5 + rng() * 3.5) * Math.max(0.8, Math.min(1.35, scale));
+  const size = (13.5 + rng() * 4.5) * Math.max(0.85, Math.min(1.4, scale));
   return {
     x,
     y,
@@ -472,18 +475,20 @@ function stepSantaFlight(flight, dustList, maxDust = 280, rng = Math.random, gif
     flight.done = true;
     return false;
   }
-  if (giftList && flight.dropPoints && flight.nextDropIdx < flight.dropPoints.length) {
-    const totalSpan = Math.max(1, Math.abs(flight.endX - flight.startX));
-    const progress = Math.abs(flight.x - flight.startX) / totalSpan;
-    while (flight.nextDropIdx < flight.dropPoints.length && progress >= flight.dropPoints[flight.nextDropIdx]) {
+  if (giftList && flight.dropXs && flight.nextDropIdx < flight.dropXs.length) {
+    const sackX = flight.x - flight.dir * 23 * flight.scale;
+    while (flight.nextDropIdx < flight.dropXs.length) {
+      const targetX = flight.dropXs[flight.nextDropIdx];
+      const crossed = flight.dir === 1 ? sackX >= targetX : sackX <= targetX;
+      if (!crossed) break;
       flight.nextDropIdx++;
       if (giftList.length < maxGifts) {
-        const sackX = flight.x - flight.dir * 23 * flight.scale;
-        const sackY = flight.y - 12 * flight.scale;
-        const tossVx = flight.vx * 0.22 + (-0.8 + rng() * 1.6);
-        const tossVy = -1.8 - rng() * 1.1;
+        const clampedX = Math.max(24, Math.min((flight.viewportW || 1280) - 24, sackX));
+        const sackY = Math.max(16, flight.y - 12 * flight.scale);
+        const tossVx = Math.max(-3.5, Math.min(3.5, flight.vx * 0.18)) + (-0.8 + rng() * 1.6);
+        const tossVy = -2.1 - rng() * 1.1;
         giftList.push(
-          createGiftObject(sackX, sackY, tossVx, tossVy, flight.scale, rng)
+          createGiftObject(clampedX, sackY, tossVx, tossVy, flight.scale, rng)
         );
       }
     }
@@ -1042,12 +1047,12 @@ function buildFlakeSpriteAtlas(isDark) {
     for (let i = 0; i < 6; i++) {
       g.save();
       g.rotate(i * Math.PI / 3);
-      g.lineWidth = 2.4;
+      g.lineWidth = 3.6;
       g.beginPath();
       g.moveTo(0, 0);
       g.lineTo(0, -armLen);
       g.stroke();
-      g.lineWidth = 1.9;
+      g.lineWidth = 2.9;
       for (const [pos, len] of [
         [10.5, 6.2],
         [17.8, 7.4],
@@ -1072,8 +1077,8 @@ function buildFlakeSpriteAtlas(isDark) {
     g.translate(half, half);
     g.strokeStyle = strokeMain;
     g.lineCap = "round";
-    g.fillStyle = isDark ? "rgba(224, 242, 254, 0.28)" : "rgba(125, 172, 216, 0.28)";
-    g.lineWidth = 2.1;
+    g.fillStyle = isDark ? "rgba(224, 242, 254, 0.34)" : "rgba(125, 172, 216, 0.34)";
+    g.lineWidth = 3;
     g.beginPath();
     for (let i = 0; i < 6; i++) {
       const a = i * Math.PI / 3 - Math.PI / 6;
@@ -1088,16 +1093,16 @@ function buildFlakeSpriteAtlas(isDark) {
     for (let i = 0; i < 6; i++) {
       g.save();
       g.rotate(i * Math.PI / 3);
-      g.lineWidth = 2.3;
+      g.lineWidth = 3.2;
       g.beginPath();
       g.moveTo(0, -4);
       g.lineTo(0, -24);
-      g.moveTo(-4.8, -16.5);
-      g.lineTo(4.8, -16.5);
+      g.moveTo(-5.5, -16.5);
+      g.lineTo(5.5, -16.5);
       g.stroke();
       g.fillStyle = strokeMain;
       g.beginPath();
-      g.arc(0, -24.5, 1.9, 0, Math.PI * 2);
+      g.arc(0, -24.5, 2.4, 0, Math.PI * 2);
       g.fill();
       g.restore();
     }
@@ -1112,8 +1117,8 @@ function buildFlakeSpriteAtlas(isDark) {
     for (let i = 0; i < 4; i++) {
       g.save();
       g.rotate(i * Math.PI / 4);
-      const len = i % 2 === 0 ? 23 : 13.5;
-      g.lineWidth = i % 2 === 0 ? 2.5 : 1.7;
+      const len = i % 2 === 0 ? 24 : 14.5;
+      g.lineWidth = i % 2 === 0 ? 3.5 : 2.6;
       g.beginPath();
       g.moveTo(0, -len);
       g.lineTo(0, len);
@@ -1582,14 +1587,20 @@ var SnowDriftElement = class extends BaseElement {
       this._rafId = requestAnimationFrame(this._tickBound);
     }
     const sf = this._santaFlight && !this._santaFlight.done ? this._santaFlight : null;
-    const gx = Number.isFinite(options.x) ? Number(options.x) : sf ? sf.x - sf.dir * 22 * sf.scale : this._w * (0.15 + Math.random() * 0.7);
-    const gy = Number.isFinite(options.y) ? Number(options.y) : sf ? sf.y - 10 * sf.scale : -14;
-    const gvx = sf ? sf.vx * 0.18 + (-0.7 + Math.random() * 1.4) : -0.5 + Math.random() * 1;
-    const gvy = sf ? -1.7 - Math.random() * 0.9 : 1.2;
-    if (this._santaGifts.length >= 28) this._santaGifts.shift();
-    const gift = createGiftObject(gx, gy, gvx, gvy, sf ? sf.scale : 1.1);
-    this._santaGifts.push(gift);
-    return gift;
+    const sackX = sf ? sf.x - sf.dir * 22 * sf.scale : -999;
+    const sfVisible = sf && sackX >= 28 && sackX <= this._w - 28;
+    const count = Math.max(1, Math.min(8, parseInt(options.count, 10) || 1));
+    let lastGift = null;
+    for (let i = 0; i < count; i++) {
+      const gx = Number.isFinite(options.x) ? Number(options.x) + (i - (count - 1) * 0.5) * 34 : sfVisible ? sackX + (-14 + Math.random() * 28) : this._w * (0.14 + Math.random() * 0.72);
+      const gy = Number.isFinite(options.y) ? Number(options.y) : sfVisible ? Math.max(16, sf.y - 10 * sf.scale) : 12 + Math.random() * 24;
+      const gvx = sfVisible ? Math.max(-3.2, Math.min(3.2, sf.vx * 0.16)) + (-1 + Math.random() * 2) : -0.9 + Math.random() * 1.8;
+      const gvy = sfVisible ? -2 - Math.random() * 1.2 : 0.8 + Math.random() * 1.1;
+      if (this._santaGifts.length >= 32) this._santaGifts.shift();
+      lastGift = createGiftObject(gx, gy, gvx, gvy, sf ? sf.scale : 1.15);
+      this._santaGifts.push(lastGift);
+    }
+    return lastGift;
   }
   refresh() {
     if (typeof window === "undefined" || !this._ctx) return;
@@ -2687,7 +2698,7 @@ var SnowDriftElement = class extends BaseElement {
       f.rot += f.spin + this._windCurrent * 5e-3;
       const sprite = this._flakeAtlas && f.kind !== "dot" ? this._flakeAtlas[f.kind] : null;
       if (sprite) {
-        const halfSz = f.kind === "soft" ? Math.max(2.6, f.r * 1.95) : Math.max(3.6, f.r * 2.45);
+        const halfSz = f.kind === "soft" ? Math.max(3.2, f.r * 2.2) : Math.max(5.6, f.r * 3.25);
         ctx.save();
         ctx.globalAlpha = f.alpha;
         ctx.translate(f.x, f.y);
@@ -2789,9 +2800,10 @@ var SnowDriftElement = class extends BaseElement {
     const vxHint = prevX > -9e3 ? Math.max(-4, Math.min(4, (e.clientX - prevX) * 0.18)) : 0;
     for (let g = this._santaGifts.length - 1; g >= 0; g--) {
       const gift = this._santaGifts[g];
+      if (!gift.landed || gift.restFrames < 18) continue;
       const gdx = this._mouseX - gift.x;
       const gdy = this._mouseY - (gift.y - gift.size * 0.5);
-      if (gdx * gdx + gdy * gdy < 576) {
+      if (gdx * gdx + gdy * gdy < 625) {
         this._popGift(g);
       }
     }

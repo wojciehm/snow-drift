@@ -415,7 +415,7 @@
     <header class="topbar">
       <div class="brand-tag">
         <span class="brand-dot" aria-hidden="true"></span>
-        <span>&lt;snow-drift&gt; v1.2.0 · Zero-Dependency Web Component · MIT</span>
+        <span>&lt;snow-drift&gt; v1.2.1 · Zero-Dependency Web Component · MIT</span>
       </div>
       <nav class="topbar-links" aria-label="Project links">
         <a class="pill-link snow-surface" href="./llms.txt">llms.txt</a>
@@ -633,7 +633,7 @@
     controls
   ></snow-drift>
 
-  <script src="./snow-drift.min.js"></script>
+  <script src="./snow-drift.min.js?v=63d76734"></script>
   <script>
     (function () {
       const snow = document.getElementById("demo-snow");
@@ -795,14 +795,14 @@
       selSantaGifts.addEventListener("change", () => {
         syncSantaAttrs();
         if (selSantaGifts.value !== "off") {
-          snow.dropGift({ wake: true });
+          snow.dropGift({ wake: true, count: selSantaGifts.value === "rain" ? 5 : 2 });
         }
       });
       inpSantaMsg.addEventListener("input", syncSantaAttrs);
 
       btnSanta.addEventListener("click", summonWithCurrentSettings);
       btnDropGift.addEventListener("click", () => {
-        snow.dropGift({ wake: true });
+        snow.dropGift({ wake: true, count: 3 });
         syncButtons(snow.mode);
       });
 

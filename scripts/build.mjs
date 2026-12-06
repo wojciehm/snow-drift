@@ -1,5 +1,6 @@
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { gzipSync, brotliCompressSync } from "node:zlib";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +12,7 @@ const demoDir = resolve(root, "demo");
 mkdirSync(distDir, { recursive: true });
 mkdirSync(demoDir, { recursive: true });
 
-const banner = `/*! @wojcieh/snow-drift v1.2.0 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */`;
+const banner = `/*! @wojcieh/snow-drift v1.2.1 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */`;
 
 await Promise.all([
   build({
@@ -48,6 +49,14 @@ copyFileSync(resolve(distDir, "snow-drift.min.js"), resolve(demoDir, "snow-drift
 copyFileSync(resolve(root, "llms.txt"), resolve(demoDir, "llms.txt"));
 
 const minBuf = readFileSync(resolve(distDir, "snow-drift.min.js"));
+const hash8 = createHash("sha256").update(minBuf).digest("hex").slice(0, 8);
+const demoHtmlPath = resolve(demoDir, "index.html");
+const demoHtml = readFileSync(demoHtmlPath, "utf8").replace(
+  /src="\.\/snow-drift\.min\.js(?:\?v=[^"]*)?"/,
+  `src="./snow-drift.min.js?v=${hash8}"`
+);
+writeFileSync(demoHtmlPath, demoHtml, "utf8");
+
 const gzBuf = gzipSync(minBuf, { level: 9 });
 const brBuf = brotliCompressSync(minBuf);
 

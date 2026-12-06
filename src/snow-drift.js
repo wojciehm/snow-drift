@@ -545,23 +545,32 @@ export class SnowDriftElement extends BaseElement {
     }
 
     const sf = this._santaFlight && !this._santaFlight.done ? this._santaFlight : null;
-    const gx = Number.isFinite(options.x)
-      ? Number(options.x)
-      : sf
-      ? sf.x - sf.dir * 22 * sf.scale
-      : this._w * (0.15 + Math.random() * 0.7);
-    const gy = Number.isFinite(options.y)
-      ? Number(options.y)
-      : sf
-      ? sf.y - 10 * sf.scale
-      : -14;
-    const gvx = sf ? sf.vx * 0.18 + (-0.7 + Math.random() * 1.4) : -0.5 + Math.random() * 1.0;
-    const gvy = sf ? -1.7 - Math.random() * 0.9 : 1.2;
+    const sackX = sf ? sf.x - sf.dir * 22 * sf.scale : -999;
+    const sfVisible = sf && sackX >= 28 && sackX <= this._w - 28;
 
-    if (this._santaGifts.length >= 28) this._santaGifts.shift();
-    const gift = createGiftObject(gx, gy, gvx, gvy, sf ? sf.scale : 1.1);
-    this._santaGifts.push(gift);
-    return gift;
+    const count = Math.max(1, Math.min(8, parseInt(options.count, 10) || 1));
+    let lastGift = null;
+    for (let i = 0; i < count; i++) {
+      const gx = Number.isFinite(options.x)
+        ? Number(options.x) + (i - (count - 1) * 0.5) * 34
+        : sfVisible
+        ? sackX + (-14 + Math.random() * 28)
+        : this._w * (0.14 + Math.random() * 0.72);
+      const gy = Number.isFinite(options.y)
+        ? Number(options.y)
+        : sfVisible
+        ? Math.max(16, sf.y - 10 * sf.scale)
+        : 12 + Math.random() * 24;
+      const gvx = sfVisible
+        ? Math.max(-3.2, Math.min(3.2, sf.vx * 0.16)) + (-1.0 + Math.random() * 2.0)
+        : -0.9 + Math.random() * 1.8;
+      const gvy = sfVisible ? -2.0 - Math.random() * 1.2 : 0.8 + Math.random() * 1.1;
+
+      if (this._santaGifts.length >= 32) this._santaGifts.shift();
+      lastGift = createGiftObject(gx, gy, gvx, gvy, sf ? sf.scale : 1.15);
+      this._santaGifts.push(lastGift);
+    }
+    return lastGift;
   }
 
   refresh() {
@@ -1853,8 +1862,8 @@ export class SnowDriftElement extends BaseElement {
       if (sprite) {
         const halfSz =
           f.kind === "soft"
-            ? Math.max(2.6, f.r * 1.95)
-            : Math.max(3.6, f.r * 2.45);
+            ? Math.max(3.2, f.r * 2.2)
+            : Math.max(5.6, f.r * 3.25);
         ctx.save();
         ctx.globalAlpha = f.alpha;
         ctx.translate(f.x, f.y);
@@ -1979,12 +1988,13 @@ export class SnowDriftElement extends BaseElement {
     const vxHint =
       prevX > -9000 ? Math.max(-4, Math.min(4, (e.clientX - prevX) * 0.18)) : 0;
 
-    // Pop/unwrap any gift touched by the cursor into a burst of golden stardust!
+    // Pop/unwrap landed gifts touched by the cursor into a burst of golden stardust!
     for (let g = this._santaGifts.length - 1; g >= 0; g--) {
       const gift = this._santaGifts[g];
+      if (!gift.landed || gift.restFrames < 18) continue;
       const gdx = this._mouseX - gift.x;
       const gdy = this._mouseY - (gift.y - gift.size * 0.5);
-      if (gdx * gdx + gdy * gdy < 576) {
+      if (gdx * gdx + gdy * gdy < 625) {
         this._popGift(g);
       }
     }

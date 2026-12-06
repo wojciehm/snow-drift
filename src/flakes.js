@@ -75,14 +75,14 @@ export function buildFlakeSpriteAtlas(isDark) {
       g.save();
       g.rotate((i * Math.PI) / 3);
 
-      g.lineWidth = 2.4;
+      g.lineWidth = 3.6;
       g.beginPath();
       g.moveTo(0, 0);
       g.lineTo(0, -armLen);
       g.stroke();
 
       // Inner & outer V-branches
-      g.lineWidth = 1.9;
+      g.lineWidth = 2.9;
       for (const [pos, len] of [
         [10.5, 6.2],
         [17.8, 7.4],
@@ -113,8 +113,8 @@ export function buildFlakeSpriteAtlas(isDark) {
     g.lineCap = "round";
 
     // Central translucent hexagon
-    g.fillStyle = isDark ? "rgba(224, 242, 254, 0.28)" : "rgba(125, 172, 216, 0.28)";
-    g.lineWidth = 2.1;
+    g.fillStyle = isDark ? "rgba(224, 242, 254, 0.34)" : "rgba(125, 172, 216, 0.34)";
+    g.lineWidth = 3.0;
     g.beginPath();
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3 - Math.PI / 6;
@@ -131,17 +131,17 @@ export function buildFlakeSpriteAtlas(isDark) {
     for (let i = 0; i < 6; i++) {
       g.save();
       g.rotate((i * Math.PI) / 3);
-      g.lineWidth = 2.3;
+      g.lineWidth = 3.2;
       g.beginPath();
       g.moveTo(0, -4);
       g.lineTo(0, -24);
-      g.moveTo(-4.8, -16.5);
-      g.lineTo(4.8, -16.5);
+      g.moveTo(-5.5, -16.5);
+      g.lineTo(5.5, -16.5);
       g.stroke();
 
       g.fillStyle = strokeMain;
       g.beginPath();
-      g.arc(0, -24.5, 1.9, 0, Math.PI * 2);
+      g.arc(0, -24.5, 2.4, 0, Math.PI * 2);
       g.fill();
       g.restore();
     }
@@ -159,8 +159,8 @@ export function buildFlakeSpriteAtlas(isDark) {
     for (let i = 0; i < 4; i++) {
       g.save();
       g.rotate((i * Math.PI) / 4);
-      const len = i % 2 === 0 ? 23 : 13.5;
-      g.lineWidth = i % 2 === 0 ? 2.5 : 1.7;
+      const len = i % 2 === 0 ? 24 : 14.5;
+      g.lineWidth = i % 2 === 0 ? 3.5 : 2.6;
       g.beginPath();
       g.moveTo(0, -len);
       g.lineTo(0, len);

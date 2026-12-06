@@ -107,22 +107,22 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
   const baseSpeed = 2.55 + rng() * 0.65;
   const giftMode = normalizeGiftMode(opts.gifts);
 
-  // Pre-schedule normalized progress points [0.12 .. 0.88] where gifts drop across viewport
-  const dropPoints = [];
+  // Pre-schedule visible screen X positions [8% .. 92% of viewportW] where gifts drop!
+  const dropXs = [];
   if (giftMode !== "off") {
     const count =
       giftMode === "rain"
-        ? 7 + Math.floor(rng() * 4)
+        ? 8 + Math.floor(rng() * 4)
         : giftMode === "rare"
-        ? rng() < 0.75
-          ? 1
-          : 0
-        : 2 + Math.floor(rng() * 2);
+        ? 1
+        : 3;
+    const usableW = Math.max(120, viewportW - 140);
     for (let i = 0; i < count; i++) {
-      const slotStart = 0.14 + (0.72 * i) / Math.max(1, count);
-      const slotSpan = 0.68 / Math.max(1, count);
-      dropPoints.push(slotStart + rng() * slotSpan);
+      const slotStart = 70 + (usableW * i) / count;
+      const slotSpan = (usableW / count) * 0.85;
+      dropXs.push(slotStart + rng() * slotSpan);
     }
+    dropXs.sort((a, b) => (dir === 1 ? a - b : b - a));
   }
 
   return {
@@ -132,6 +132,7 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
     baseY,
     startX,
     endX,
+    viewportW,
     dir,
     scale,
     reindeer,
@@ -147,7 +148,7 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
     gallopPhase: rng() * Math.PI * 2,
     tick: 0,
     giftMode,
-    dropPoints,
+    dropXs,
     nextDropIdx: 0,
     message: opts.message !== undefined ? String(opts.message) : "",
     done: false,
@@ -156,7 +157,7 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
 
 export function createGiftObject(x, y, vx, vy, scale = 1, rng = Math.random) {
   const pal = GIFT_PALETTES[Math.floor(rng() * GIFT_PALETTES.length)];
-  const size = (10.5 + rng() * 3.5) * Math.max(0.8, Math.min(1.35, scale));
+  const size = (13.5 + rng() * 4.5) * Math.max(0.85, Math.min(1.4, scale));
   return {
     x,
     y,
@@ -212,27 +213,27 @@ export function stepSantaFlight(
     return false;
   }
 
-  // Drop scheduled wrapped presents out of the toy sack as sleigh crosses viewport
+  // Drop scheduled wrapped presents once the sleigh's toy sack is visibly inside the viewport!
   if (
     giftList &&
-    flight.dropPoints &&
-    flight.nextDropIdx < flight.dropPoints.length
+    flight.dropXs &&
+    flight.nextDropIdx < flight.dropXs.length
   ) {
-    const totalSpan = Math.max(1, Math.abs(flight.endX - flight.startX));
-    const progress = Math.abs(flight.x - flight.startX) / totalSpan;
-    while (
-      flight.nextDropIdx < flight.dropPoints.length &&
-      progress >= flight.dropPoints[flight.nextDropIdx]
-    ) {
+    const sackX = flight.x - flight.dir * 23 * flight.scale;
+    while (flight.nextDropIdx < flight.dropXs.length) {
+      const targetX = flight.dropXs[flight.nextDropIdx];
+      const crossed =
+        flight.dir === 1 ? sackX >= targetX : sackX <= targetX;
+      if (!crossed) break;
       flight.nextDropIdx++;
       if (giftList.length < maxGifts) {
-        const sackX = flight.x - flight.dir * 23 * flight.scale;
-        const sackY = flight.y - 12 * flight.scale;
+        const clampedX = Math.max(24, Math.min((flight.viewportW || 1280) - 24, sackX));
+        const sackY = Math.max(16, flight.y - 12 * flight.scale);
         const tossVx =
-          flight.vx * 0.22 + (-0.8 + rng() * 1.6);
-        const tossVy = -1.8 - rng() * 1.1;
+          Math.max(-3.5, Math.min(3.5, flight.vx * 0.18)) + (-0.8 + rng() * 1.6);
+        const tossVy = -2.1 - rng() * 1.1;
         giftList.push(
-          createGiftObject(sackX, sackY, tossVx, tossVy, flight.scale, rng)
+          createGiftObject(clampedX, sackY, tossVx, tossVy, flight.scale, rng)
         );
       }
     }
