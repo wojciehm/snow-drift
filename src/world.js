@@ -807,6 +807,7 @@ export class ChimneyManager {
   constructor() {
     this.smoke = [];
     this.chimneys = [];
+    this._autoEls = [];
   }
 
   scan(enabled, customSelector, surfaces, viewportW, viewportH) {
@@ -822,19 +823,43 @@ export class ChimneyManager {
     } catch (_) {}
 
     // If enabled with boolean `chimneys` and no explicit [data-snow-chimney] exists yet,
-    // automatically attach a cozy chimney to the first wide upper card so it works out of the box!
+    // keep up to 2 cozy chimneys pinned to wide cards so they don't jump while scrolling!
     if (nodes.length === 0 && surfaces.length > 0) {
-      for (let s = 0; s < surfaces.length; s++) {
+      const kept = [];
+      for (let k = 0; k < this._autoEls.length; k++) {
+        const el = this._autoEls[k];
+        const match = surfaces.find(
+          (s) => s.el === el && s.top > -24 && s.top < viewportH - 36
+        );
+        if (match) {
+          kept.push(el);
+          this.chimneys.push({
+            x: match.right - 34,
+            y: match.top,
+            el: match.el,
+          });
+        }
+      }
+      for (let s = 0; s < surfaces.length && kept.length < 2; s++) {
         const surf = surfaces[s];
-        if (surf.shape === "flat" && surf.width >= 220 && surf.top > 45 && surf.top < viewportH - 80) {
+        if (
+          surf.el &&
+          !kept.includes(surf.el) &&
+          !surf.isSticky &&
+          surf.shape === "flat" &&
+          surf.width >= 270 &&
+          surf.top > 45 &&
+          surf.top < viewportH - 80
+        ) {
+          kept.push(surf.el);
           this.chimneys.push({
             x: surf.right - 34,
             y: surf.top,
             el: surf.el,
           });
-          break;
         }
       }
+      this._autoEls = kept;
       return;
     }
 

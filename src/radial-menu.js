@@ -59,7 +59,7 @@ export const RADIAL_MENU_CSS = `
 .sd-dock-wrap[data-light=true] .sd-toggle[data-snow-active=true] svg{color:#0284c7}
 .sd-toggle[data-snow-mode=blizzard] svg{animation:sd-spin 3.2s linear infinite}
 @keyframes sd-spin{to{transform:rotate(360deg)}}
-.sd-radial-overlay{position:fixed;inset:0;z-index:calc(var(--snow-drift-z,9990) + 3);display:none;pointer-events:auto}
+.sd-radial-overlay{position:fixed;inset:0;z-index:var(--snow-drift-menu-z,10020);display:none;pointer-events:auto}
 .sd-radial-overlay[data-open=true]{display:block}
 .sd-radial-panel{position:fixed;display:flex;flex-direction:column;align-items:center;gap:12px;max-height:calc(100vh - 28px);overflow-y:auto;transform:scale(.95);opacity:0;transition:transform .18s cubic-bezier(.23,1,.32,1),opacity .18s ease}
 .sd-radial-panel[data-dir=row]{flex-direction:row;align-items:center;overflow:visible}
