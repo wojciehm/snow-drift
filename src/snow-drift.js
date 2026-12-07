@@ -2184,7 +2184,9 @@ export class SnowDriftElement extends BaseElement {
       this._h,
       this._mouseX,
       this._mouseY,
-      this._santaFlight
+      this._santaFlight,
+      this._chunks,
+      (normX) => this._audio.playBirdChirp(normX * 2 - 1)
     );
     if (chimneysOn || this._chimneys.smoke.length > 0) {
       this._chimneys.step(chimneysOn, this._windCurrent, this._frameCounter);
@@ -2672,6 +2674,18 @@ export class SnowDriftElement extends BaseElement {
     this._mouseX = e.clientX;
     this._mouseY = e.clientY;
     if (this._audioEnabled) this._audio.unlock();
+    if (this.active && this._birdsEnabled && this._birds.birds.length > 0) {
+      this._birds.startleNear(
+        e.clientX,
+        e.clientY,
+        142,
+        this._visibleSurfaces,
+        this._w,
+        this._h,
+        this._chunks,
+        (normX) => this._audio.playBirdChirp(normX * 2 - 1)
+      );
+    }
     if (
       this._gyroEnabled &&
       typeof DeviceOrientationEvent !== "undefined" &&
@@ -2717,6 +2731,18 @@ export class SnowDriftElement extends BaseElement {
     }
     if (this._frostEnabled) {
       this._frost.wipeAt(e.clientX, e.clientY, this._w, this._h);
+    }
+    if (this._birdsEnabled && this._birds.birds.length > 0) {
+      this._birds.startleNear(
+        e.clientX,
+        e.clientY,
+        142,
+        this._visibleSurfaces,
+        this._w,
+        this._h,
+        this._chunks,
+        (normX) => this._audio.playBirdChirp(normX * 2 - 1)
+      );
     }
 
     if (!this._interactiveEnabled) return;

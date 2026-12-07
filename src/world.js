@@ -243,39 +243,172 @@ export class SnowballManager {
 export class WinterBirdFlock {
   constructor() {
     this.birds = [];
-    this.nextSpawnTimer = 140;
+    this.nextSpawnTimer = 60;
   }
 
-  startleNear(x, y, radius = 95) {
+  _pickSafeSurface(surfaces, avoidX, avoidY, viewportH, currentEl) {
+    if (!surfaces || surfaces.length === 0) return null;
+    let best = null;
+    let bestScore = -1;
+    for (let i = 0; i < surfaces.length; i++) {
+      const s = surfaces[i];
+      if (s.shape !== "flat" || s.width <= 120 || s.top <= 60 || s.top >= viewportH - 70) {
+        continue;
+      }
+      const cx = s.left + s.width * 0.5;
+      const dist = Math.hypot(cx - avoidX, s.top - avoidY);
+      const diffBonus = s.el !== currentEl ? 90 : 0;
+      const score = dist + diffBonus + Math.random() * 45;
+      if (dist > 175 && score > bestScore) {
+        bestScore = score;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  startleNear(
+    x,
+    y,
+    radius = 140,
+    surfaces = null,
+    viewportW = 1280,
+    viewportH = 720,
+    chunks = null,
+    onChirp = null
+  ) {
     for (let i = 0; i < this.birds.length; i++) {
       const b = this.birds[i];
-      if (b.state === "perched" && Math.hypot(b.x - x, b.y - y) < radius) {
-        b.state = "leaving";
-        b.vx = (b.x >= x ? 1 : -1) * (2.2 + Math.random() * 1.4);
-        b.vy = -2.2 - Math.random() * 1.2;
-        b.dir = b.vx >= 0 ? 1 : -1;
+      let dx = b.x - x;
+      let dy = b.y - y;
+      let dist = Math.hypot(dx, dy);
+      if (dist >= radius) continue;
+
+      if (dist < 0.5) {
+        dx = b.dir || 1;
+        dy = -1;
+        dist = Math.hypot(dx, dy);
+      }
+
+      const ux = dx / dist;
+      const uy = dy / dist;
+      const juke = b.jukeSign || (Math.random() < 0.5 ? -1 : 1);
+      b.jukeSign = juke;
+
+      const wasCalm = b.state === "perched" || b.state === "arriving";
+      if (wasCalm) {
+        b.spooks = (b.spooks || 0) + 1;
+        if (b.state === "perched" && chunks && chunks.length < 280) {
+          for (let p = 0; p < 3; p++) {
+            chunks.push({
+              x: b.x + (-4 + Math.random() * 8),
+              y: b.y - 1,
+              r: 1.3 + Math.random() * 1.2,
+              vx: -ux * (0.8 + Math.random() * 1.4),
+              vy: -1.2 - Math.random() * 1.2,
+              alpha: 0.82,
+              originEl: null,
+            });
+          }
+        }
+        if (typeof onChirp === "function") {
+          onChirp(b.x / Math.max(1, viewportW));
+        }
+
+        const safeCard =
+          b.spooks <= 3
+            ? this._pickSafeSurface(surfaces, x, y, viewportH, b.surfaceEl)
+            : null;
+        if (safeCard) {
+          b.state = "relocating";
+          b.surfaceEl = safeCard.el;
+          b.localX = (0.18 + Math.random() * 0.64) * safeCard.width;
+          b.perchTimer = 360 + Math.floor(Math.random() * 420);
+        } else {
+          b.state = "leaving";
+        }
+      }
+
+      // Exponential mid-air & takeoff panic burst away from cursor + sideways juke!
+      const closeness = 1 - dist / radius;
+      const burst = 4.8 + closeness * 8.5;
+      // Perpendicular tangent (-uy, ux) prevents getting cornered against viewport edges
+      let escX = ux + (-uy) * 0.38 * juke;
+      let escY = uy - 0.35;
+      // Keep away from left/right screen walls if fleeing to another card
+      if (b.x < 70 && escX < 0) escX = Math.abs(escX) + 0.6;
+      if (b.x > viewportW - 70 && escX > 0) escX = -Math.abs(escX) - 0.6;
+      if (b.y > viewportH - 70 && escY > 0) escY = -Math.abs(escY) - 0.6;
+      const escLen = Math.max(0.01, Math.hypot(escX, escY));
+      escX /= escLen;
+      escY /= escLen;
+
+      b.vx = escX * burst;
+      b.vy = escY * burst;
+      b.dir = b.vx >= 0 ? 1 : -1;
+      b.wingPhase += 0.9;
+
+      // Hard uncatchable reflex shield: even an instant 1000Hz mouse flick onto a bird
+      // immediately dashes the bird outside the 52px safe bubble!
+      const minSafeDist = 52;
+      if (dist < minSafeDist) {
+        b.x = x + escX * (minSafeDist + 4);
+        b.y = y + escY * (minSafeDist + 4);
       }
     }
   }
 
-  step(enabled, surfaces, viewportW, viewportH, mouseX, mouseY, santaFlight) {
+  step(
+    enabled,
+    surfaces,
+    viewportW,
+    viewportH,
+    mouseX,
+    mouseY,
+    santaFlight,
+    chunks = null,
+    onChirp = null
+  ) {
     if (!enabled) {
       this.birds.length = 0;
       return;
     }
 
-    if (mouseX > 0 && mouseY > 0) {
-      this.startleNear(mouseX, mouseY, 82);
+    if (mouseX > -100 && mouseY > -100) {
+      this.startleNear(
+        mouseX,
+        mouseY,
+        142,
+        surfaces,
+        viewportW,
+        viewportH,
+        chunks,
+        onChirp
+      );
     }
     if (santaFlight && !santaFlight.done) {
-      this.startleNear(santaFlight.x, santaFlight.y, 140);
+      this.startleNear(
+        santaFlight.x,
+        santaFlight.y,
+        155,
+        surfaces,
+        viewportW,
+        viewportH,
+        chunks,
+        null
+      );
     }
 
     this.nextSpawnTimer--;
-    if (this.nextSpawnTimer <= 0 && this.birds.length < 3 && surfaces.length > 0) {
-      this.nextSpawnTimer = 260 + Math.floor(Math.random() * 340);
+    if (this.nextSpawnTimer <= 0 && this.birds.length < 4 && surfaces.length > 0) {
+      this.nextSpawnTimer = 190 + Math.floor(Math.random() * 260);
       const candidates = surfaces.filter(
-        (s) => s.shape === "flat" && s.top > 70 && s.top < viewportH - 80 && s.width > 120
+        (s) =>
+          s.shape === "flat" &&
+          s.top > 60 &&
+          s.top < viewportH - 70 &&
+          s.width > 120 &&
+          Math.hypot(s.left + s.width * 0.5 - mouseX, s.top - mouseY) > 150
       );
       if (candidates.length > 0) {
         const target = candidates[Math.floor(Math.random() * candidates.length)];
@@ -296,13 +429,16 @@ export class WinterBirdFlock {
           hopVy: 0,
           hopOffset: 0,
           headTilt: 0,
+          spooks: 0,
+          jukeSign: Math.random() < 0.5 ? -1 : 1,
         });
       }
     }
 
     for (let i = this.birds.length - 1; i >= 0; i--) {
       const b = this.birds[i];
-      b.wingPhase += 0.36;
+      const fastFlap = b.state === "relocating" || b.state === "leaving" ? 0.68 : 0.38;
+      b.wingPhase += fastFlap;
 
       let surf = null;
       for (let s = 0; s < surfaces.length; s++) {
@@ -312,11 +448,11 @@ export class WinterBirdFlock {
         }
       }
 
-      if (b.state === "arriving") {
+      if (b.state === "arriving" || b.state === "relocating") {
         if (!surf) {
           b.state = "leaving";
-          b.vx = b.dir * 2.8;
-          b.vy = -1.8;
+          b.vx = b.dir * 5.2;
+          b.vy = -3.4;
           continue;
         }
         const tx = surf.left + b.localX;
@@ -325,18 +461,39 @@ export class WinterBirdFlock {
           Math.min(surf.maxBin, Math.round(b.localX / BIN_PX))
         );
         const ty = baseSurfaceY(surf, bIdx, BIN_PX) - surf.bins[bIdx];
+
+        // If cursor is camping near our target perch, pick another card or fly away!
+        if (mouseX > -100 && Math.hypot(tx - mouseX, ty - mouseY) < 130) {
+          const alt = this._pickSafeSurface(surfaces, mouseX, mouseY, viewportH, surf.el);
+          if (alt && (b.spooks || 0) <= 3) {
+            b.surfaceEl = alt.el;
+            b.localX = (0.18 + Math.random() * 0.64) * alt.width;
+          } else {
+            b.state = "leaving";
+            b.vx = (b.x >= mouseX ? 1 : -1) * 6.5;
+            b.vy = -4.5;
+          }
+          continue;
+        }
+
         const dx = tx - b.x;
         const dy = ty - b.y;
         const dist = Math.hypot(dx, dy);
-        if (dist < 6) {
+        if (dist < 7) {
           b.state = "perched";
           b.x = tx;
           b.y = ty;
+          b.vx = 0;
+          b.vy = 0;
         } else {
-          const spd = Math.min(3.4, Math.max(1.3, dist * 0.045));
-          b.vx = (dx / dist) * spd;
-          b.vy = (dy / dist) * spd;
-          b.dir = b.vx >= 0 ? 1 : -1;
+          const maxSpd = b.state === "relocating" ? 7.2 : 3.8;
+          const desiredSpd = Math.min(maxSpd, Math.max(1.6, dist * 0.065));
+          const dvx = (dx / dist) * desiredSpd;
+          const dvy = (dy / dist) * desiredSpd;
+          // Blend smoothly so panic-evasion velocity impulses carry the bird away first!
+          b.vx = b.vx * 0.82 + dvx * 0.18;
+          b.vy = b.vy * 0.82 + dvy * 0.18;
+          if (Math.abs(b.vx) > 0.25) b.dir = b.vx >= 0 ? 1 : -1;
           b.x += b.vx;
           b.y += b.vy;
         }
@@ -348,18 +505,18 @@ export class WinterBirdFlock {
         b.perchTimer--;
         if (b.perchTimer <= 0) {
           b.state = "leaving";
-          b.vx = (Math.random() < 0.5 ? -1 : 1) * (2.4 + Math.random());
-          b.vy = -2.1 - Math.random();
+          b.vx = (Math.random() < 0.5 ? -1 : 1) * (3.6 + Math.random() * 1.5);
+          b.vy = -2.8 - Math.random() * 1.2;
           b.dir = b.vx >= 0 ? 1 : -1;
           continue;
         }
 
         // Cute occasional hop along the card snowbank!
-        if (b.hopOffset === 0 && Math.random() < 0.012) {
-          const stepX = (-18 + Math.random() * 36);
+        if (b.hopOffset === 0 && Math.random() < 0.014) {
+          const stepX = -20 + Math.random() * 40;
           b.localX = Math.max(24, Math.min(surf.width - 24, b.localX + stepX));
           b.dir = stepX >= 0 ? 1 : -1;
-          b.hopVy = -2.1;
+          b.hopVy = -2.2;
           b.hopOffset = -0.1;
         }
         if (b.hopOffset < 0 || b.hopVy < 0) {
@@ -370,8 +527,8 @@ export class WinterBirdFlock {
             b.hopVy = 0;
           }
         }
-        if (Math.random() < 0.025) {
-          b.headTilt = -0.25 + Math.random() * 0.5;
+        if (Math.random() < 0.028) {
+          b.headTilt = -0.26 + Math.random() * 0.52;
         }
 
         const bIdx = Math.max(
@@ -381,11 +538,16 @@ export class WinterBirdFlock {
         b.x = surf.left + b.localX;
         b.y = baseSurfaceY(surf, bIdx, BIN_PX) - surf.bins[bIdx] + b.hopOffset;
       } else {
-        // leaving
+        // leaving — brisk climb into the winter sky
+        if (Math.hypot(b.vx, b.vy) < 4.5) {
+          b.vx *= 1.06;
+          b.vy -= 0.14;
+        }
         b.x += b.vx;
         b.y += b.vy;
-        b.vy -= 0.02;
-        if (b.x < -40 || b.x > viewportW + 40 || b.y < -40) {
+        b.vy -= 0.04;
+        if (Math.abs(b.vx) > 0.25) b.dir = b.vx >= 0 ? 1 : -1;
+        if (b.x < -60 || b.x > viewportW + 60 || b.y < -60) {
           this.birds.splice(i, 1);
         }
       }

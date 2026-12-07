@@ -26,6 +26,7 @@ export class WinterAudioSynth {
     this.windFilter = null;
     this.enabled = false;
     this.lastCrunchTime = 0;
+    this.lastChirpTime = 0;
     this.bellTick = 0;
   }
 
@@ -211,6 +212,29 @@ export class WinterAudioSynth {
       gain.connect(dest);
       osc.start(now);
       osc.stop(now + 0.095);
+    }
+  }
+
+  playBirdChirp(pan = 0) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastChirpTime < 0.22) return;
+    this.lastChirpTime = now;
+
+    const dest = this._panNode(pan);
+    for (let n = 0; n < 2; n++) {
+      const t0 = now + n * 0.055;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(2850 + n * 320, t0);
+      osc.frequency.exponentialRampToValueAtTime(3950 + n * 280, t0 + 0.038);
+      gain.gain.setValueAtTime(0.024, t0);
+      gain.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.042);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(t0);
+      osc.stop(t0 + 0.045);
     }
   }
 

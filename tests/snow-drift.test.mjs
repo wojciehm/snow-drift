@@ -400,9 +400,28 @@ test("v2.0.0 Almanac solar palette, Snowball packing/splatter, and Bird startle 
   assert.ok(chunks.length > 0, "Snowball splatter emits spray chunks");
 
   const flock = new WinterBirdFlock();
-  flock.birds.push({ state: "perched", x: 150, y: 120, vx: 0, vy: 0, dir: 1 });
-  flock.startleNear(160, 125, 60);
-  assert.equal(flock.birds[0].state, "leaving");
+  const cardA = { el: { id: "a" }, shape: "flat", left: 80, top: 140, width: 240 };
+  const cardB = { el: { id: "b" }, shape: "flat", left: 720, top: 340, width: 260 };
+  flock.birds.push({
+    state: "perched",
+    surfaceEl: cardA.el,
+    x: 150,
+    y: 120,
+    vx: 0,
+    vy: 0,
+    dir: 1,
+    wingPhase: 0,
+    spooks: 0,
+  });
+  // Relocates to far cardB on first spook, and instant direct cursor hit (150, 120)
+  // immediately dashes the bird outside the 52px uncatchable bubble!
+  flock.startleNear(150, 120, 140, [cardA, cardB], 1280, 720);
+  assert.equal(flock.birds[0].state, "relocating");
+  assert.equal(flock.birds[0].surfaceEl, cardB.el);
+  assert.ok(
+    Math.hypot(flock.birds[0].x - 150, flock.birds[0].y - 120) >= 52,
+    "Bird dashes outside cursor catch radius even on direct hit"
+  );
 });
 
 test("v2.0.1 Sticky toolbar scroll tracking & occlusion prevent detached floating snowbanks", () => {
