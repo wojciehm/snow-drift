@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v2.0.2 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v2.0.3 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -1847,29 +1847,87 @@ var CornerFrostLayer = class {
     this.ctx = null;
     this.w = 0;
     this.h = 0;
+    this.scale = 1;
     this.level = 0;
     this.isDark = true;
   }
-  _drawFrostBranch(g, x, y, len, angle, depth) {
-    if (depth <= 0 || len < 3) return;
-    const ex = x + Math.cos(angle) * len;
-    const ey = y + Math.sin(angle) * len;
-    g.lineWidth = Math.max(0.7, depth * 0.65);
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(ex, ey);
-    g.stroke();
-    const sub = len * 0.64;
-    this._drawFrostBranch(g, (x + ex) * 0.5, (y + ey) * 0.5, sub * 0.85, angle + 0.58, depth - 1);
-    this._drawFrostBranch(g, (x + ex) * 0.5, (y + ey) * 0.5, sub * 0.85, angle - 0.58, depth - 1);
-    this._drawFrostBranch(g, ex, ey, sub, angle + 0.22, depth - 1);
-    this._drawFrostBranch(g, ex, ey, sub, angle - 0.22, depth - 1);
+  _drawFrostFern(g, x, y, len, angle, curvature, depth, col, alpha, rng) {
+    if (depth <= 0 || len < 3.5 || alpha < 0.04) return;
+    const steps = depth >= 3 ? 5 : 3;
+    const stepLen = len / steps;
+    let cx = x;
+    let cy = y;
+    let curAng = angle;
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      curAng += curvature + (-0.07 + rng() * 0.14);
+      const nx = cx + Math.cos(curAng) * stepLen;
+      const ny = cy + Math.sin(curAng) * stepLen;
+      g.strokeStyle = `rgba(${col}, ${(alpha * (1 - t * 0.42)).toFixed(3)})`;
+      g.lineWidth = Math.max(0.55, (depth * 0.58 + 0.25) * (1 - t * 0.48) * this.scale);
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(nx, ny);
+      g.stroke();
+      if (depth >= 2 && s < steps - 1) {
+        const taper = 1 - t * 0.58;
+        if (rng() < 0.82) {
+          const aL = curAng + (0.68 + rng() * 0.44);
+          const lL = len * (0.28 + rng() * 0.26) * taper;
+          this._drawFrostFern(
+            g,
+            nx,
+            ny,
+            lL,
+            aL,
+            curvature * 0.5 + (-0.05 + rng() * 0.1),
+            depth - 1,
+            col,
+            alpha * (0.72 + rng() * 0.18),
+            rng
+          );
+        }
+        if (rng() < 0.82) {
+          const aR = curAng - (0.68 + rng() * 0.44);
+          const lR = len * (0.28 + rng() * 0.26) * taper;
+          this._drawFrostFern(
+            g,
+            nx,
+            ny,
+            lR,
+            aR,
+            curvature * 0.5 + (-0.05 + rng() * 0.1),
+            depth - 1,
+            col,
+            alpha * (0.72 + rng() * 0.18),
+            rng
+          );
+        }
+      }
+      cx = nx;
+      cy = ny;
+    }
+    if (depth >= 2 && rng() < 0.55) {
+      this._drawFrostFern(
+        g,
+        cx,
+        cy,
+        len * (0.26 + rng() * 0.18),
+        curAng + (-0.35 + rng() * 0.7),
+        curvature * 0.4,
+        depth - 1,
+        col,
+        alpha * 0.65,
+        rng
+      );
+    }
   }
-  rebuild(w, h, isDark) {
+  rebuild(w, h, isDark, rng = Math.random) {
     if (typeof document === "undefined") return;
-    const scale = 0.5;
-    const cw = Math.max(160, Math.floor(w * scale));
-    const ch = Math.max(120, Math.floor(h * scale));
+    const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    const scale = Math.min(Math.max(1, dpr), 1.5);
+    const cw = Math.max(240, Math.floor(w * scale));
+    const ch = Math.max(180, Math.floor(h * scale));
     if (!this.canvas) {
       this.canvas = document.createElement("canvas");
       this.ctx = this.canvas.getContext("2d");
@@ -1878,30 +1936,85 @@ var CornerFrostLayer = class {
     this.canvas.height = ch;
     this.w = cw;
     this.h = ch;
+    this.scale = scale;
     this.isDark = isDark;
     const g = this.ctx;
     g.clearRect(0, 0, cw, ch);
-    const col = isDark ? "218, 240, 255" : "118, 168, 214";
+    g.lineCap = "round";
+    const col = isDark ? "222, 242, 255" : "112, 164, 214";
     const corners = [
-      [0, 0, 0.65],
-      [cw, 0, 2.48],
-      [0, ch, -0.65],
-      [cw, ch, -2.48]
+      { cx: 0, cy: 0, dx: 1, dy: 1, baseAng: 0.72 },
+      { cx: cw, cy: 0, dx: -1, dy: 1, baseAng: Math.PI - 0.72 },
+      { cx: 0, cy: ch, dx: 1, dy: -1, baseAng: -0.72 },
+      { cx: cw, cy: ch, dx: -1, dy: -1, baseAng: -Math.PI + 0.72 }
     ];
-    const reach = Math.min(cw, ch) * 0.26;
-    for (const [cx, cy, baseAng] of corners) {
-      const grad = g.createRadialGradient(cx, cy, 2, cx, cy, reach);
-      grad.addColorStop(0, `rgba(${col}, 0.28)`);
-      grad.addColorStop(0.55, `rgba(${col}, 0.09)`);
+    const baseReach = Math.min(cw, ch) * 0.25;
+    for (let ci = 0; ci < corners.length; ci++) {
+      const c = corners[ci];
+      const cornerScale = 0.62 + rng() * 0.68;
+      const reach = baseReach * cornerScale;
+      const mistX = c.cx + c.dx * rng() * 18 * scale;
+      const mistY = c.cy + c.dy * rng() * 18 * scale;
+      const grad = g.createRadialGradient(mistX, mistY, 2, mistX, mistY, reach * 1.05);
+      grad.addColorStop(0, `rgba(${col}, ${(0.2 + rng() * 0.1).toFixed(3)})`);
+      grad.addColorStop(0.55, `rgba(${col}, ${(0.06 + rng() * 0.05).toFixed(3)})`);
       grad.addColorStop(1, `rgba(${col}, 0)`);
       g.fillStyle = grad;
       g.beginPath();
-      g.arc(cx, cy, reach, 0, Math.PI * 2);
+      g.arc(mistX, mistY, reach * 1.05, 0, Math.PI * 2);
       g.fill();
-      g.strokeStyle = `rgba(${col}, 0.48)`;
-      g.lineCap = "round";
-      for (let fan = -2; fan <= 2; fan++) {
-        this._drawFrostBranch(g, cx, cy, reach * 0.44, baseAng + fan * 0.26, 4);
+      const mainCount = 2 + Math.floor(rng() * 4);
+      for (let m = 0; m < mainCount; m++) {
+        const alongHorizontal = rng() < 0.5;
+        const offsetPx = rng() * reach * 0.58;
+        const sx = c.cx + (alongHorizontal ? c.dx * offsetPx : 0);
+        const sy = c.cy + (alongHorizontal ? 0 : c.dy * offsetPx);
+        const angJitter = -0.46 + rng() * 0.92;
+        const stemLen = reach * (0.48 + rng() * 0.56);
+        const curve = -0.11 + rng() * 0.22;
+        const alpha = 0.36 + rng() * 0.26;
+        this._drawFrostFern(
+          g,
+          sx,
+          sy,
+          stemLen,
+          c.baseAng + angJitter,
+          curve,
+          3,
+          col,
+          alpha,
+          rng
+        );
+      }
+      const rimCount = 2 + Math.floor(rng() * 4);
+      for (let r = 0; r < rimCount; r++) {
+        const onTopBottom = rng() < 0.55;
+        const dist = reach * (0.35 + rng() * 0.85);
+        const sx = c.cx + (onTopBottom ? c.dx * dist : 0);
+        const sy = c.cy + (onTopBottom ? 0 : c.dy * dist);
+        const inwardAng = onTopBottom ? (c.dy > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) + (-0.45 + rng() * 0.9) : (c.dx > 0 ? 0 : Math.PI) + (-0.45 + rng() * 0.9);
+        this._drawFrostFern(
+          g,
+          sx,
+          sy,
+          reach * (0.2 + rng() * 0.28),
+          inwardAng,
+          -0.09 + rng() * 0.18,
+          2,
+          col,
+          0.28 + rng() * 0.22,
+          rng
+        );
+      }
+      const specks = 8 + Math.floor(rng() * 10);
+      for (let sp = 0; sp < specks; sp++) {
+        const px = c.cx + c.dx * Math.pow(rng(), 1.4) * reach * 0.95;
+        const py = c.cy + c.dy * Math.pow(rng(), 1.4) * reach * 0.95;
+        const pr = (0.6 + rng() * 1.3) * scale;
+        g.fillStyle = `rgba(${col}, ${(0.22 + rng() * 0.38).toFixed(2)})`;
+        g.beginPath();
+        g.arc(px, py, pr, 0, Math.PI * 2);
+        g.fill();
       }
     }
   }
@@ -1912,9 +2025,9 @@ var CornerFrostLayer = class {
     const g = this.ctx;
     g.save();
     g.globalCompositeOperation = "destination-out";
-    const r = 34;
-    const grad = g.createRadialGradient(sx, sy, 4, sx, sy, r);
-    grad.addColorStop(0, "rgba(0,0,0,0.9)");
+    const r = 46 * this.scale;
+    const grad = g.createRadialGradient(sx, sy, 4 * this.scale, sx, sy, r);
+    grad.addColorStop(0, "rgba(0,0,0,0.92)");
     grad.addColorStop(1, "rgba(0,0,0,0)");
     g.fillStyle = grad;
     g.beginPath();
