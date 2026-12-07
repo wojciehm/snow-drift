@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v2.0.4 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v2.0.5 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -2060,78 +2060,152 @@ function isInteractiveTarget(el) {
   if (!el || typeof el.closest !== "function") return false;
   return Boolean(
     el.closest(
-      'a, button, input, select, textarea, label, summary, details, [role="button"], [contenteditable="true"], snow-drift'
+      'a, button, input, select, textarea, label, summary, details, pre, code, [role="button"], [contenteditable="true"], snow-drift'
     )
   );
 }
+var SNOWBALL_GRAV = 0.36;
 var SnowballManager = class {
   constructor() {
     this.packing = null;
     this.balls = [];
+    this.splats = [];
   }
   tryStartPack(clientX, clientY, targetEl, altKey, surfaces, bottomBins, viewportH) {
     if (!altKey && isInteractiveTarget(targetEl)) return false;
-    let scooped = false;
     const fb = Math.max(0, Math.min(bottomBins.length - 1, Math.round(clientX / BIN_PX)));
-    if (bottomBins.length > 0 && bottomBins[fb] >= 5 && clientY >= viewportH - bottomBins[fb] - 28) {
+    if (bottomBins.length > 0 && bottomBins[fb] >= 3 && clientY >= viewportH - bottomBins[fb] - 54) {
       for (let k = -4; k <= 4; k++) {
         const idx = fb + k;
         if (idx >= 0 && idx < bottomBins.length) {
-          bottomBins[idx] = Math.max(0, bottomBins[idx] - 3.2 * (1 - Math.abs(k) / 5));
+          bottomBins[idx] = Math.max(0, bottomBins[idx] - 2.6 * (1 - Math.abs(k) / 5));
         }
       }
-      scooped = true;
-    }
-    if (!scooped) {
+    } else {
       for (let s = 0; s < surfaces.length; s++) {
         const surf = surfaces[s];
-        if (clientX < surf.left || clientX > surf.right) continue;
+        if (clientX < surf.left - 12 || clientX > surf.right + 12) continue;
         const lb = Math.max(
           surf.minBin,
           Math.min(surf.maxBin, Math.round((clientX - surf.left) / BIN_PX))
         );
         const topY = baseSurfaceY(surf, lb, BIN_PX) - surf.bins[lb];
-        if (surf.bins[lb] >= 4 && Math.abs(clientY - topY) < 28) {
+        if (surf.bins[lb] >= 2.5 && Math.abs(clientY - topY) < 48) {
           for (let k = -4; k <= 4; k++) {
             const idx = lb + k;
             if (idx >= surf.minBin && idx <= surf.maxBin) {
-              surf.bins[idx] = Math.max(0, surf.bins[idx] - 2.8 * (1 - Math.abs(k) / 5));
+              surf.bins[idx] = Math.max(0, surf.bins[idx] - 2.4 * (1 - Math.abs(k) / 5));
             }
           }
-          scooped = true;
           break;
         }
       }
     }
-    if (!scooped && !altKey) return false;
     this.packing = {
       startX: clientX,
       startY: clientY,
       curX: clientX,
       curY: clientY,
-      radius: 5.5
+      radius: 8
     };
     return true;
   }
   movePack(clientX, clientY) {
-    if (!this.packing) return;
+    if (!this.packing) return false;
     this.packing.curX = clientX;
     this.packing.curY = clientY;
-    this.packing.radius = Math.min(11.5, this.packing.radius + 0.16);
+    this.packing.radius = Math.min(12.5, this.packing.radius + 0.15);
+    return Math.hypot(clientX - this.packing.startX, clientY - this.packing.startY) > 5;
   }
-  releasePack() {
+  _computeBallistics(sx, sy, tx, ty) {
+    const dist = Math.hypot(tx - sx, ty - sy);
+    const frames = Math.max(16, Math.min(44, Math.round(dist / 14)));
+    const vx = (tx - sx) / frames;
+    const vy = (ty - sy - 0.5 * SNOWBALL_GRAV * frames * frames) / frames;
+    return { vx, vy, frames };
+  }
+  releasePack(viewportW = 1280, viewportH = 720, bottomBins = null) {
     if (!this.packing) return null;
     const p = this.packing;
     this.packing = null;
-    const dx = p.curX - p.startX;
-    const dy = p.curY - p.startY;
-    const dist = Math.hypot(dx, dy);
-    const vx = dist > 8 ? Math.max(-15, Math.min(15, dx * 0.11)) : -1.5 + Math.random() * 3;
-    const vy = dist > 8 ? Math.max(-16, Math.min(10, dy * 0.11 - 3.2)) : -8.5;
+    const dist = Math.hypot(p.curX - p.startX, p.curY - p.startY);
+    let sx = p.startX;
+    let sy = p.startY;
+    const tx = p.curX;
+    const ty = p.curY;
+    if (dist <= 12) {
+      const sideOffset = (Math.random() < 0.5 ? -1 : 1) * (45 + Math.random() * 95);
+      sx = Math.max(36, Math.min(viewportW - 36, tx + sideOffset));
+      let floorH = 14;
+      if (bottomBins && bottomBins.length > 0) {
+        const fb = Math.max(0, Math.min(bottomBins.length - 1, Math.round(sx / BIN_PX)));
+        floorH = bottomBins[fb] || 10;
+      }
+      sy = Math.max(ty + 60, viewportH - floorH - 8);
+      if (sy > viewportH - 10) sy = viewportH - 10;
+    }
+    const { vx, vy, frames } = this._computeBallistics(sx, sy, tx, ty);
     if (this.balls.length >= 16) this.balls.shift();
-    const ball = { x: p.curX, y: p.curY, vx, vy, r: p.radius };
+    const ball = {
+      x: sx,
+      y: sy,
+      prevX: sx,
+      prevY: sy,
+      vx,
+      vy,
+      r: dist <= 12 ? 9.5 : p.radius,
+      age: 0,
+      maxFrames: frames,
+      targetX: tx,
+      targetY: ty
+    };
     this.balls.push(ball);
     return ball;
+  }
+  _recordSplat(x, y, r, surfaces) {
+    let hostSurf = null;
+    for (let s = 0; s < surfaces.length; s++) {
+      const surf = surfaces[s];
+      if (surf.shape === "text" || !surf.bottom) continue;
+      if (x >= surf.left + 6 && x <= surf.right - 6 && y >= surf.top - 8 && y <= surf.bottom + 6) {
+        hostSurf = surf;
+        break;
+      }
+    }
+    const lobes = [];
+    for (let k = 0; k < 5; k++) {
+      const ang = k / 5 * Math.PI * 2 + Math.random() * 0.8;
+      const d = r * (0.35 + Math.random() * 0.45);
+      lobes.push({
+        ox: Math.cos(ang) * d,
+        oy: Math.sin(ang) * d,
+        rr: r * (0.42 + Math.random() * 0.36)
+      });
+    }
+    if (this.splats.length >= 18) this.splats.shift();
+    this.splats.push({
+      x,
+      y,
+      r: r * 1.15,
+      alpha: 0.92,
+      surfaceEl: hostSurf ? hostSurf.el : null,
+      isSticky: hostSurf ? Boolean(hostSurf.isSticky) : false,
+      localX: hostSurf ? x - hostSurf.left : 0,
+      localY: hostSurf ? y - hostSurf.top : 0,
+      lobes
+    });
+  }
+  shiftOnScroll(dy, stickyDeltas = null) {
+    for (let i = 0; i < this.splats.length; i++) {
+      const sp = this.splats[i];
+      if (sp.isSticky) {
+        if (sp.surfaceEl && stickyDeltas && stickyDeltas.has(sp.surfaceEl)) {
+          sp.y -= stickyDeltas.get(sp.surfaceEl);
+        }
+      } else {
+        sp.y -= dy;
+      }
+    }
   }
   step(state) {
     const {
@@ -2143,24 +2217,52 @@ var SnowballManager = class {
       windCurrent,
       chunks,
       shards,
+      santaFlight,
+      onSantaHit,
       onSplatter
     } = state;
-    if (this.packing && this.packing.radius < 11.5) {
-      this.packing.radius = Math.min(11.5, this.packing.radius + 0.08);
+    if (this.packing && this.packing.radius < 12.5) {
+      this.packing.radius = Math.min(12.5, this.packing.radius + 0.09);
+    }
+    for (let s = this.splats.length - 1; s >= 0; s--) {
+      const sp = this.splats[s];
+      sp.alpha -= 34e-4;
+      if (sp.alpha <= 0.02) {
+        this.splats.splice(s, 1);
+        continue;
+      }
+      if (sp.surfaceEl) {
+        for (let k = 0; k < surfaces.length; k++) {
+          if (surfaces[k].el === sp.surfaceEl) {
+            sp.x = surfaces[k].left + sp.localX;
+            sp.y = surfaces[k].top + sp.localY;
+            break;
+          }
+        }
+      }
     }
     for (let i = this.balls.length - 1; i >= 0; i--) {
       const b = this.balls[i];
-      b.vy = Math.min(16, b.vy + 0.34);
-      b.vx += windCurrent * 0.015;
+      b.prevX = b.x;
+      b.prevY = b.y;
+      b.age++;
+      b.vy += SNOWBALL_GRAV;
+      b.vx += windCurrent * 6e-3;
       b.x += b.vx;
       b.y += b.vy;
-      if (b.x < -50 || b.x > viewportW + 50 || b.y > viewportH + 50) {
+      if (b.x < -80 || b.x > viewportW + 80 || b.y > viewportH + 80) {
         this.balls.splice(i, 1);
         continue;
       }
-      shatterIciclesNear(surfaces, b.x, b.y, b.r + 18, shards);
-      let hit = false;
-      if (b.vy > 0) {
+      shatterIciclesNear(surfaces, b.x, b.y, b.r + 22, shards);
+      if (santaFlight && !santaFlight.done && Math.hypot(b.x - santaFlight.x, b.y - santaFlight.y) < 46 * (santaFlight.scale || 1)) {
+        if (typeof onSantaHit === "function") onSantaHit(b.x, b.y);
+        if (typeof onSplatter === "function") onSplatter(b.x, b.y);
+        this.balls.splice(i, 1);
+        continue;
+      }
+      let hit = b.age >= b.maxFrames;
+      if (b.vy > 0 || hit) {
         for (let s = 0; s < surfaces.length; s++) {
           const surf = surfaces[s];
           if (b.x < surf.left + 4 || b.x > surf.right - 4) continue;
@@ -2170,31 +2272,34 @@ var SnowballManager = class {
           );
           const baseY = baseSurfaceY(surf, lb, BIN_PX);
           const topY = baseY - surf.bins[lb];
-          if (b.y + b.r >= topY && b.y - b.r <= baseY + 12) {
-            depositOnSurface(surf, (b.x - surf.left) / BIN_PX, b.r * 0.85, 1.4, BIN_PX);
-            hit = true;
-            break;
+          if (b.y + b.r >= topY - 4 && b.y - b.r <= baseY + 14) {
+            if (b.age >= Math.floor(b.maxFrames * 0.65) || hit) {
+              depositOnSurface(surf, (b.x - surf.left) / BIN_PX, b.r * 0.95, 1.45, BIN_PX);
+              hit = true;
+              break;
+            }
           }
         }
       }
-      if (!hit && bottomBins.length > 0 && b.x >= 0 && b.x <= viewportW) {
+      if (!hit && bottomBins.length > 0 && b.x >= 0 && b.x <= viewportW && b.vy > 0) {
         const fb = Math.max(0, Math.min(bottomBins.length - 1, Math.round(b.x / BIN_PX)));
         if (b.y + b.r >= viewportH - bottomBins[fb]) {
-          depositBottom(bottomBins, b.x / BIN_PX, b.r * 0.85, maxBottomH, 1.35);
+          depositBottom(bottomBins, b.x / BIN_PX, b.r * 0.95, maxBottomH, 1.4);
           hit = true;
         }
       }
       if (hit) {
-        for (let p = 0; p < 9 && chunks.length < 320; p++) {
-          const ang = -Math.PI * Math.random();
-          const spd = 1.2 + Math.random() * 3;
+        this._recordSplat(b.x, b.y, b.r, surfaces);
+        for (let p = 0; p < 14 && chunks.length < 320; p++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 1.2 + Math.random() * 3.4;
           chunks.push({
             x: b.x,
-            y: b.y - 2,
-            r: 1.6 + Math.random() * 2,
-            vx: Math.cos(ang) * spd + b.vx * 0.18,
-            vy: Math.sin(ang) * spd - 0.6,
-            alpha: 0.9,
+            y: b.y,
+            r: 1.6 + Math.random() * 2.2,
+            vx: Math.cos(ang) * spd + b.vx * 0.12,
+            vy: Math.sin(ang) * spd - 1.1,
+            alpha: 0.92,
             originEl: null
           });
         }
@@ -2204,51 +2309,83 @@ var SnowballManager = class {
     }
   }
   draw(ctx, isDark) {
+    for (let s = 0; s < this.splats.length; s++) {
+      const sp = this.splats[s];
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, sp.alpha);
+      ctx.fillStyle = isDark ? "rgba(241, 248, 255, 0.92)" : "rgba(191, 219, 247, 0.94)";
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.r * 0.78, 0, Math.PI * 2);
+      for (let k = 0; k < sp.lobes.length; k++) {
+        const lb = sp.lobes[k];
+        ctx.moveTo(sp.x + lb.ox + lb.rr, sp.y + lb.oy);
+        ctx.arc(sp.x + lb.ox, sp.y + lb.oy, lb.rr, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.restore();
+    }
     if (this.packing) {
       const p = this.packing;
-      const dx = p.curX - p.startX;
-      const dy = p.curY - p.startY;
-      const dist = Math.hypot(dx, dy);
-      const vx = dist > 8 ? Math.max(-15, Math.min(15, dx * 0.11)) : 0;
-      const vy = dist > 8 ? Math.max(-16, Math.min(10, dy * 0.11 - 3.2)) : -8.5;
+      const dist = Math.hypot(p.curX - p.startX, p.curY - p.startY);
       ctx.save();
-      ctx.strokeStyle = isDark ? "rgba(56, 189, 248, 0.65)" : "rgba(2, 132, 199, 0.65)";
-      ctx.setLineDash([4, 5]);
+      const accent = isDark ? "rgba(56, 189, 248, 0.78)" : "rgba(2, 132, 199, 0.78)";
+      if (dist > 12) {
+        const { vx, vy, frames } = this._computeBallistics(p.startX, p.startY, p.curX, p.curY);
+        ctx.strokeStyle = accent;
+        ctx.setLineDash([5, 5]);
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(p.startX, p.startY);
+        for (let t = 1; t <= frames; t += 2) {
+          const px = p.startX + vx * t;
+          const py = p.startY + vy * t + 0.5 * SNOWBALL_GRAV * t * t;
+          ctx.lineTo(px, py);
+        }
+        ctx.lineTo(p.curX, p.curY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.strokeStyle = accent;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      let sx = p.curX;
-      let sy = p.curY;
-      let svx = vx;
-      let svy = vy;
-      ctx.moveTo(sx, sy);
-      for (let t = 0; t < 18; t++) {
-        svy += 0.34;
-        sx += svx;
-        sy += svy;
-        ctx.lineTo(sx, sy);
-      }
+      ctx.arc(p.curX, p.curY, 13, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
-      this._drawBall(ctx, p.curX, p.curY, p.radius, isDark);
+      this._drawBall(ctx, p.startX, p.startY, p.radius, isDark);
     }
     for (let i = 0; i < this.balls.length; i++) {
       const b = this.balls[i];
+      ctx.save();
+      ctx.strokeStyle = isDark ? "rgba(226, 240, 255, 0.36)" : "rgba(148, 184, 218, 0.42)";
+      ctx.lineWidth = b.r * 1.1;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(b.prevX, b.prevY);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.restore();
       this._drawBall(ctx, b.x, b.y, b.r, isDark);
     }
   }
   _drawBall(ctx, x, y, r, isDark) {
-    const grad = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r);
+    ctx.save();
+    ctx.shadowColor = "rgba(2, 8, 23, 0.35)";
+    ctx.shadowBlur = 6;
+    const grad = ctx.createRadialGradient(x - r * 0.32, y - r * 0.32, 1, x, y, r);
     if (isDark) {
       grad.addColorStop(0, "#ffffff");
-      grad.addColorStop(1, "#cbd5e1");
-    } else {
-      grad.addColorStop(0, "#f8fafc");
+      grad.addColorStop(0.7, "#e2e8f0");
       grad.addColorStop(1, "#94a3b8");
+    } else {
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(0.7, "#dbeafe");
+      grad.addColorStop(1, "#64748b");
     }
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 };
 var WinterBirdFlock = class {
@@ -4001,6 +4138,7 @@ var SnowDriftElement = class extends BaseElement {
     window.addEventListener("pointermove", this._onPointerMove, { passive: true });
     window.addEventListener("pointerdown", this._onPointerDown, { passive: true });
     window.addEventListener("pointerup", this._onPointerUp, { passive: true });
+    window.addEventListener("pointercancel", this._onPointerUp, { passive: true });
     window.addEventListener("resize", this._onResize, { passive: true });
     window.addEventListener("pagehide", this._onPageHide);
     document.addEventListener("visibilitychange", this._onVisibility);
@@ -4064,6 +4202,7 @@ var SnowDriftElement = class extends BaseElement {
     window.removeEventListener("pointermove", this._onPointerMove);
     window.removeEventListener("pointerdown", this._onPointerDown);
     window.removeEventListener("pointerup", this._onPointerUp);
+    window.removeEventListener("pointercancel", this._onPointerUp);
     window.removeEventListener("resize", this._onResize);
     window.removeEventListener("pagehide", this._onPageHide);
     document.removeEventListener("visibilitychange", this._onVisibility);
@@ -4210,6 +4349,7 @@ var SnowDriftElement = class extends BaseElement {
     this._iceDrips.length = 0;
     this._thawSteam.length = 0;
     this._snowballs.balls.length = 0;
+    this._snowballs.splats.length = 0;
     for (const el of this._trackedElements) {
       if (!el) continue;
       el.__snowCrust = 0;
@@ -5606,7 +5746,7 @@ var SnowDriftElement = class extends BaseElement {
     if (chimneysOn || this._chimneys.smoke.length > 0) {
       this._chimneys.step(chimneysOn, this._windCurrent, this._frameCounter);
     }
-    if (this._snowballs.packing || this._snowballs.balls.length > 0) {
+    if (this._snowballs.packing || this._snowballs.balls.length > 0 || this._snowballs.splats.length > 0) {
       this._snowballs.step({
         surfaces: this._visibleSurfaces,
         bottomBins: this._bottomBins,
@@ -5616,9 +5756,26 @@ var SnowDriftElement = class extends BaseElement {
         windCurrent: this._windCurrent,
         chunks: this._chunks,
         shards: this._iceShards,
-        onSplatter: (bx) => {
+        santaFlight: this._santaFlight,
+        onSantaHit: (bx, by) => {
+          this.dropGift({ x: bx, y: by, count: 2 });
+          this._audio.playChime(bx / Math.max(1, this._w) * 2 - 1, false);
+        },
+        onSplatter: (bx, by) => {
           this._audio.playCrunch(bx / Math.max(1, this._w) * 2 - 1, 1.3);
           triggerMicroHaptic(this._hapticsEnabled, 12);
+          if (this._birdsEnabled && this._birds.birds.length > 0) {
+            this._birds.startleNear(
+              bx,
+              by,
+              155,
+              this._visibleSurfaces,
+              this._w,
+              this._h,
+              this._chunks,
+              (normX) => this._audio.playBirdChirp(normX * 2 - 1)
+            );
+          }
         }
       });
     }
@@ -5907,7 +6064,7 @@ var SnowDriftElement = class extends BaseElement {
         drawSantaGifts(ctx, fgOrStickyGifts, isDark);
       }
     }
-    if (this._snowballs.packing || this._snowballs.balls.length > 0) {
+    if (this._snowballs.packing || this._snowballs.balls.length > 0 || this._snowballs.splats.length > 0) {
       this._snowballs.draw(ctx, isDark);
     }
     this._frost.stepAndDraw(
@@ -5988,6 +6145,9 @@ var SnowDriftElement = class extends BaseElement {
           gift.y -= dy;
         }
       }
+      if (this._snowballs.splats.length > 0) {
+        this._snowballs.shiftOnScroll(dy, stickyDeltas);
+      }
     }
   }
   _handlePointerDown(e) {
@@ -6028,10 +6188,16 @@ var SnowDriftElement = class extends BaseElement {
     }
   }
   _handlePointerUp() {
+    if (this._snowballDragLock && typeof document !== "undefined") {
+      document.documentElement.style.userSelect = "";
+      document.documentElement.style.webkitUserSelect = "";
+      this._snowballDragLock = false;
+    }
     if (!this._snowballs.packing) return;
-    const thrown = this._snowballs.releasePack();
+    const thrown = this._snowballs.releasePack(this._w, this._h, this._bottomBins);
     if (thrown) {
       this._audio.playCrunch(thrown.x / Math.max(1, this._w) * 2 - 1, 0.85);
+      triggerMicroHaptic(this._hapticsEnabled, 9);
     }
   }
   _handlePointerMove(e) {
@@ -6040,7 +6206,18 @@ var SnowDriftElement = class extends BaseElement {
     this._mouseY = e.clientY;
     if (!this.active) return;
     if (this._snowballs.packing) {
-      this._snowballs.movePack(e.clientX, e.clientY);
+      const dragged = this._snowballs.movePack(e.clientX, e.clientY);
+      if (dragged && typeof document !== "undefined") {
+        if (!this._snowballDragLock) {
+          document.documentElement.style.userSelect = "none";
+          document.documentElement.style.webkitUserSelect = "none";
+          this._snowballDragLock = true;
+        }
+        if (typeof window.getSelection === "function") {
+          const sel = window.getSelection();
+          if (sel && sel.removeAllRanges) sel.removeAllRanges();
+        }
+      }
     }
     if (this._frostEnabled) {
       this._frost.wipeAt(e.clientX, e.clientY, this._w, this._h);
@@ -6057,7 +6234,7 @@ var SnowDriftElement = class extends BaseElement {
         (normX) => this._audio.playBirdChirp(normX * 2 - 1)
       );
     }
-    if (!this._interactiveEnabled) return;
+    if (!this._interactiveEnabled || this._snowballs.packing) return;
     const vxHint = prevX > -9e3 ? Math.max(-4, Math.min(4, (e.clientX - prevX) * 0.18)) : 0;
     for (let g = this._santaGifts.length - 1; g >= 0; g--) {
       const gift = this._santaGifts[g];

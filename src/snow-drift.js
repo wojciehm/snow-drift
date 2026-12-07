@@ -298,6 +298,7 @@ export class SnowDriftElement extends BaseElement {
     window.addEventListener("pointermove", this._onPointerMove, { passive: true });
     window.addEventListener("pointerdown", this._onPointerDown, { passive: true });
     window.addEventListener("pointerup", this._onPointerUp, { passive: true });
+    window.addEventListener("pointercancel", this._onPointerUp, { passive: true });
     window.addEventListener("resize", this._onResize, { passive: true });
     window.addEventListener("pagehide", this._onPageHide);
     document.addEventListener("visibilitychange", this._onVisibility);
@@ -370,6 +371,7 @@ export class SnowDriftElement extends BaseElement {
     window.removeEventListener("pointermove", this._onPointerMove);
     window.removeEventListener("pointerdown", this._onPointerDown);
     window.removeEventListener("pointerup", this._onPointerUp);
+    window.removeEventListener("pointercancel", this._onPointerUp);
     window.removeEventListener("resize", this._onResize);
     window.removeEventListener("pagehide", this._onPageHide);
     document.removeEventListener("visibilitychange", this._onVisibility);
@@ -532,6 +534,7 @@ export class SnowDriftElement extends BaseElement {
     this._iceDrips.length = 0;
     this._thawSteam.length = 0;
     this._snowballs.balls.length = 0;
+    this._snowballs.splats.length = 0;
     for (const el of this._trackedElements) {
       if (!el) continue;
       el.__snowCrust = 0;
@@ -2191,7 +2194,11 @@ export class SnowDriftElement extends BaseElement {
     if (chimneysOn || this._chimneys.smoke.length > 0) {
       this._chimneys.step(chimneysOn, this._windCurrent, this._frameCounter);
     }
-    if (this._snowballs.packing || this._snowballs.balls.length > 0) {
+    if (
+      this._snowballs.packing ||
+      this._snowballs.balls.length > 0 ||
+      this._snowballs.splats.length > 0
+    ) {
       this._snowballs.step({
         surfaces: this._visibleSurfaces,
         bottomBins: this._bottomBins,
@@ -2201,9 +2208,26 @@ export class SnowDriftElement extends BaseElement {
         windCurrent: this._windCurrent,
         chunks: this._chunks,
         shards: this._iceShards,
-        onSplatter: (bx) => {
+        santaFlight: this._santaFlight,
+        onSantaHit: (bx, by) => {
+          this.dropGift({ x: bx, y: by, count: 2 });
+          this._audio.playChime((bx / Math.max(1, this._w)) * 2 - 1, false);
+        },
+        onSplatter: (bx, by) => {
           this._audio.playCrunch((bx / Math.max(1, this._w)) * 2 - 1, 1.3);
           triggerMicroHaptic(this._hapticsEnabled, 12);
+          if (this._birdsEnabled && this._birds.birds.length > 0) {
+            this._birds.startleNear(
+              bx,
+              by,
+              155,
+              this._visibleSurfaces,
+              this._w,
+              this._h,
+              this._chunks,
+              (normX) => this._audio.playBirdChirp(normX * 2 - 1)
+            );
+          }
         },
       });
     }
@@ -2570,7 +2594,11 @@ export class SnowDriftElement extends BaseElement {
       }
     }
 
-    if (this._snowballs.packing || this._snowballs.balls.length > 0) {
+    if (
+      this._snowballs.packing ||
+      this._snowballs.balls.length > 0 ||
+      this._snowballs.splats.length > 0
+    ) {
       this._snowballs.draw(ctx, isDark);
     }
 
@@ -2667,6 +2695,10 @@ export class SnowDriftElement extends BaseElement {
           gift.y -= dy;
         }
       }
+
+      if (this._snowballs.splats.length > 0) {
+        this._snowballs.shiftOnScroll(dy, stickyDeltas);
+      }
     }
   }
 
@@ -2713,10 +2745,16 @@ export class SnowDriftElement extends BaseElement {
   }
 
   _handlePointerUp() {
+    if (this._snowballDragLock && typeof document !== "undefined") {
+      document.documentElement.style.userSelect = "";
+      document.documentElement.style.webkitUserSelect = "";
+      this._snowballDragLock = false;
+    }
     if (!this._snowballs.packing) return;
-    const thrown = this._snowballs.releasePack();
+    const thrown = this._snowballs.releasePack(this._w, this._h, this._bottomBins);
     if (thrown) {
       this._audio.playCrunch((thrown.x / Math.max(1, this._w)) * 2 - 1, 0.85);
+      triggerMicroHaptic(this._hapticsEnabled, 9);
     }
   }
 
@@ -2727,7 +2765,18 @@ export class SnowDriftElement extends BaseElement {
     if (!this.active) return;
 
     if (this._snowballs.packing) {
-      this._snowballs.movePack(e.clientX, e.clientY);
+      const dragged = this._snowballs.movePack(e.clientX, e.clientY);
+      if (dragged && typeof document !== "undefined") {
+        if (!this._snowballDragLock) {
+          document.documentElement.style.userSelect = "none";
+          document.documentElement.style.webkitUserSelect = "none";
+          this._snowballDragLock = true;
+        }
+        if (typeof window.getSelection === "function") {
+          const sel = window.getSelection();
+          if (sel && sel.removeAllRanges) sel.removeAllRanges();
+        }
+      }
     }
     if (this._frostEnabled) {
       this._frost.wipeAt(e.clientX, e.clientY, this._w, this._h);
@@ -2745,7 +2794,8 @@ export class SnowDriftElement extends BaseElement {
       );
     }
 
-    if (!this._interactiveEnabled) return;
+    // Pause cursor snowplow while aiming a snowball so dragging doesn't erase snowbanks!
+    if (!this._interactiveEnabled || this._snowballs.packing) return;
 
     const vxHint =
       prevX > -9000 ? Math.max(-4, Math.min(4, (e.clientX - prevX) * 0.18)) : 0;
