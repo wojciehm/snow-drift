@@ -12,7 +12,7 @@ const demoDir = resolve(root, "demo");
 mkdirSync(distDir, { recursive: true });
 mkdirSync(demoDir, { recursive: true });
 
-const banner = `/*! @wojcieh/snow-drift v2.0.5 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */`;
+const banner = `/*! @wojcieh/snow-drift v2.0.6 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */`;
 
 await Promise.all([
   build({

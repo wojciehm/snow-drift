@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v2.0.5 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v2.0.6 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -5063,9 +5063,17 @@ var SnowDriftElement = class extends BaseElement {
           this.cycleMode();
         }
       };
+      const onContextMenu = (e) => {
+        if (!btn.hasAttribute("data-snow-no-wheel")) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.toggleMenu(btn);
+        }
+      };
       btn.addEventListener("click", onClick);
       btn.addEventListener("keydown", onKeyDown);
-      this._boundExternalToggles.set(btn, { onClick, onKeyDown });
+      btn.addEventListener("contextmenu", onContextMenu);
+      this._boundExternalToggles.set(btn, { onClick, onKeyDown, onContextMenu });
     }
     let wheelEls = [];
     try {
@@ -5087,6 +5095,9 @@ var SnowDriftElement = class extends BaseElement {
     for (const [btn, handlers] of this._boundExternalToggles.entries()) {
       btn.removeEventListener("click", handlers.onClick);
       btn.removeEventListener("keydown", handlers.onKeyDown);
+      if (handlers.onContextMenu) {
+        btn.removeEventListener("contextmenu", handlers.onContextMenu);
+      }
     }
     this._boundExternalToggles.clear();
     for (const [wBtn, onClick] of this._boundExternalWheels.entries()) {
