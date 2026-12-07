@@ -178,8 +178,15 @@ export function slopeFactor(surf, binIdx, binPx = BIN_PX) {
     const c = Math.max(0, 1 - nx * nx * 1.35);
     return Math.pow(c, 0.75);
   }
-  if (binIdx - surf.minBin < 3) return (binIdx - surf.minBin + 1) * 0.28;
-  if (surf.maxBin - binIdx < 3) return (surf.maxBin - binIdx + 1) * 0.28;
+  // Smooth edge taper unless wind cornice overhang is active on that flank
+  if (binIdx - surf.minBin < 3) {
+    const boostL = surf.corniceL ? Math.min(0.65, surf.corniceL * 0.05) : 0;
+    return Math.min(1, (binIdx - surf.minBin + 1) * 0.28 + boostL);
+  }
+  if (surf.maxBin - binIdx < 3) {
+    const boostR = surf.corniceR ? Math.min(0.65, surf.corniceR * 0.05) : 0;
+    return Math.min(1, (surf.maxBin - binIdx + 1) * 0.28 + boostR);
+  }
   return 1;
 }
 
@@ -276,7 +283,9 @@ export function depositBottom(bottomBins, localBinFloat, radius, maxH, mult = 1)
  */
 export function findAvalanchePeak(surf, windCurrent = 0, binPx = BIN_PX) {
   const gustPush = Math.abs(windCurrent) > 1.35 ? 0.84 : 0.93;
-  const threshold = surf.maxH * gustPush;
+  // Mature ice crust slightly increases shear stability until threshold is exceeded
+  const crustBonus = surf.crust ? 1 + Math.min(0.16, surf.crust * 0.16) : 1;
+  const threshold = surf.maxH * gustPush * crustBonus;
   let bestIdx = -1;
   let bestRatio = 0;
 
@@ -285,11 +294,9 @@ export function findAvalanchePeak(surf, windCurrent = 0, binPx = BIN_PX) {
       4.5,
       surf.maxH * Math.max(0.32, slopeFactor(surf, b, binPx))
     );
-    const ratio = surf.bins[b] / (localCap * gustPush);
-    if (
-      surf.bins[b] >= Math.min(threshold, localCap * gustPush) &&
-      ratio > bestRatio
-    ) {
+    const effCap = localCap * gustPush * crustBonus;
+    const ratio = surf.bins[b] / effCap;
+    if (surf.bins[b] >= Math.min(threshold, effCap) && ratio > bestRatio) {
       bestRatio = ratio;
       bestIdx = b;
     }

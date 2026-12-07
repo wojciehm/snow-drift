@@ -1,10 +1,10 @@
 {
   "name": "@wojcieh/snow-drift",
-  "version": "1.2.1",
+  "version": "2.0.0",
   "publishConfig": {
     "access": "public"
   },
-  "description": "Zero-dependency <snow-drift> Web Component with real DOM drift accumulation, circular border-radius snow caps, glyph-contour headline snowbanks, wind gusts, chain-reaction avalanches, and cursor snow-clearing.",
+  "description": "Zero-dependency <snow-drift> Web Component with 360-degree Radial Effects Wheel, DOM drift & border-radius physics, icicles, cornices, aurora, Santa sleigh & gifts, snowballs, winter birds, WebGL2 storm, and Web Audio synth.",
   "keywords": [
     "snow",
     "snowfall",

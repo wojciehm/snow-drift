@@ -1,6 +1,9 @@
 export type SnowDriftMode = "normal" | "blizzard" | "light" | "off";
 export type SnowDriftFlakeStyle = "mixed" | "crystals" | "soft" | "dots";
 export type SnowDriftGiftMode = "normal" | "rare" | "rain" | "off";
+export type SnowDriftThawMode = "off" | "cursor" | "ambient";
+export type SnowDriftRendererMode = "2d" | "webgl";
+export type SnowDriftPreset = "cozy" | "wonderland" | "arctic" | "minimal";
 export type SnowDriftTheme = "auto" | "dark" | "light";
 export type SnowDriftSurfaceShape = "flat" | "pill" | "circle" | "text";
 export type SnowDriftControlsPosition =
@@ -59,6 +62,7 @@ export declare class SnowDriftElement extends HTMLElement {
 
   mode: SnowDriftMode;
   readonly active: boolean;
+  readonly isDark: boolean;
   readonly santaFlying: boolean;
 
   cycleMode(): SnowDriftMode;
@@ -66,7 +70,11 @@ export declare class SnowDriftElement extends HTMLElement {
   seedDrifts(fraction?: number): void;
   triggerAvalanche(target?: HTMLElement | "all" | { all?: boolean }): number;
   flySanta(options?: SnowDriftSantaOptions): object | null;
-  dropGift(options?: { x?: number; y?: number; wake?: boolean }): object | null;
+  dropGift(options?: { x?: number; y?: number; count?: number; wake?: boolean }): object | null;
+  openMenu(anchorEl?: HTMLElement | null): void;
+  closeMenu(): void;
+  toggleMenu(anchorEl?: HTMLElement | null): void;
+  applyPreset(presetName: SnowDriftPreset): void;
   refresh(): void;
 }
 

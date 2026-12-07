@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v1.2.1 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v2.0.0 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 
 // src/physics.js
 var BIN_PX = 5;
@@ -130,8 +130,14 @@ function slopeFactor(surf, binIdx, binPx = BIN_PX) {
     const c = Math.max(0, 1 - nx * nx * 1.35);
     return Math.pow(c, 0.75);
   }
-  if (binIdx - surf.minBin < 3) return (binIdx - surf.minBin + 1) * 0.28;
-  if (surf.maxBin - binIdx < 3) return (surf.maxBin - binIdx + 1) * 0.28;
+  if (binIdx - surf.minBin < 3) {
+    const boostL = surf.corniceL ? Math.min(0.65, surf.corniceL * 0.05) : 0;
+    return Math.min(1, (binIdx - surf.minBin + 1) * 0.28 + boostL);
+  }
+  if (surf.maxBin - binIdx < 3) {
+    const boostR = surf.corniceR ? Math.min(0.65, surf.corniceR * 0.05) : 0;
+    return Math.min(1, (surf.maxBin - binIdx + 1) * 0.28 + boostR);
+  }
   return 1;
 }
 function relaxRange(arr, startIdx, endIdx, maxCap, maxSlope = MAX_NEIGHBOR_SLOPE) {
@@ -204,7 +210,8 @@ function depositBottom(bottomBins, localBinFloat, radius, maxH, mult = 1) {
 }
 function findAvalanchePeak(surf, windCurrent = 0, binPx = BIN_PX) {
   const gustPush = Math.abs(windCurrent) > 1.35 ? 0.84 : 0.93;
-  const threshold = surf.maxH * gustPush;
+  const crustBonus = surf.crust ? 1 + Math.min(0.16, surf.crust * 0.16) : 1;
+  const threshold = surf.maxH * gustPush * crustBonus;
   let bestIdx = -1;
   let bestRatio = 0;
   for (let b = surf.minBin + 1; b < surf.maxBin; b++) {
@@ -212,8 +219,9 @@ function findAvalanchePeak(surf, windCurrent = 0, binPx = BIN_PX) {
       4.5,
       surf.maxH * Math.max(0.32, slopeFactor(surf, b, binPx))
     );
-    const ratio = surf.bins[b] / (localCap * gustPush);
-    if (surf.bins[b] >= Math.min(threshold, localCap * gustPush) && ratio > bestRatio) {
+    const effCap = localCap * gustPush * crustBonus;
+    const ratio = surf.bins[b] / effCap;
+    if (surf.bins[b] >= Math.min(threshold, effCap) && ratio > bestRatio) {
       bestRatio = ratio;
       bestIdx = b;
     }
@@ -1111,8 +1119,2344 @@ function buildFlakeSpriteAtlas(isDark) {
   return { stellar, hexplate, sparkle, soft };
 }
 
+// src/ice.js
+function ensureElementIcicles(el, width) {
+  if (!el.__snowIcicles || Math.abs((el.__snowIcicleW || 0) - width) > 28) {
+    const count = Math.max(3, Math.min(18, Math.floor(width / 34)));
+    const prev = el.__snowIcicles || [];
+    const next = [];
+    for (let i = 0; i < count; i++) {
+      const frac = (i + 0.35 + i * 7 % 5 * 0.08) / count;
+      const old = prev[i];
+      next.push({
+        frac: Math.max(0.06, Math.min(0.94, frac)),
+        len: old ? old.len : 0,
+        maxLen: 16 + i * 13 % 22,
+        width: 2.6 + i * 5 % 4 * 0.55,
+        dripTimer: 40 + i * 29 % 140
+      });
+    }
+    el.__snowIcicles = next;
+    el.__snowIcicleW = width;
+  }
+  return el.__snowIcicles;
+}
+function stepSurfaceCornicesAndCrust(surfaces, windCurrent, cornicesOn, crustOn, thawMode, chunks, maxChunks = 320) {
+  for (let i = 0; i < surfaces.length; i++) {
+    const surf = surfaces[i];
+    if (surf.shape !== "flat" && surf.shape !== "pill") continue;
+    const el = surf.el;
+    if (!el) continue;
+    if (crustOn) {
+      let avgSnow = 0;
+      const span = Math.max(1, surf.maxBin - surf.minBin);
+      for (let b = surf.minBin; b <= surf.maxBin; b += 2) {
+        avgSnow += surf.bins[b];
+      }
+      avgSnow /= Math.ceil(span / 2);
+      if (avgSnow > 3.5 && thawMode === "off") {
+        el.__snowCrust = Math.min(1, (el.__snowCrust || 0) + 18e-4);
+      } else if (thawMode !== "off") {
+        el.__snowCrust = Math.max(0, (el.__snowCrust || 0) - 8e-3);
+      }
+      surf.crust = el.__snowCrust || 0;
+    } else {
+      surf.crust = 0;
+    }
+    if (cornicesOn) {
+      let cL = el.__snowCorniceL || 0;
+      let cR = el.__snowCorniceR || 0;
+      const leftEdgeSnow = surf.bins[Math.min(surf.maxBin, surf.minBin + 2)] || 0;
+      const rightEdgeSnow = surf.bins[Math.max(surf.minBin, surf.maxBin - 2)] || 0;
+      if (windCurrent < -0.45 && leftEdgeSnow > 3) {
+        cL = Math.min(16, cL + Math.abs(windCurrent) * 0.018);
+      } else if (thawMode !== "off") {
+        cL = Math.max(0, cL - 0.08);
+      }
+      if (windCurrent > 0.45 && rightEdgeSnow > 3) {
+        cR = Math.min(16, cR + Math.abs(windCurrent) * 0.018);
+      } else if (thawMode !== "off") {
+        cR = Math.max(0, cR - 0.08);
+      }
+      if (cL > 14.5) {
+        cL = 3.5;
+        if (chunks && chunks.length < maxChunks) {
+          for (let k = 0; k < 3; k++) {
+            chunks.push({
+              x: surf.left - 4 - k * 2,
+              y: surf.top + 2,
+              r: 2.2 + Math.random() * 1.8,
+              vx: -0.9 - Math.random() * 0.8,
+              vy: 0.8 + Math.random() * 0.8,
+              alpha: 0.86,
+              originEl: el
+            });
+          }
+        }
+      }
+      if (cR > 14.5) {
+        cR = 3.5;
+        if (chunks && chunks.length < maxChunks) {
+          for (let k = 0; k < 3; k++) {
+            chunks.push({
+              x: surf.right + 4 + k * 2,
+              y: surf.top + 2,
+              r: 2.2 + Math.random() * 1.8,
+              vx: 0.9 + Math.random() * 0.8,
+              vy: 0.8 + Math.random() * 0.8,
+              alpha: 0.86,
+              originEl: el
+            });
+          }
+        }
+      }
+      el.__snowCorniceL = cL;
+      el.__snowCorniceR = cR;
+      surf.corniceL = cL;
+      surf.corniceR = cR;
+    } else {
+      surf.corniceL = 0;
+      surf.corniceR = 0;
+    }
+  }
+}
+function drawCornicesAndCrust(ctx, surf, isDark) {
+  const drawLip = (anchorX, anchorY, size, dirSign) => {
+    if (size < 1.8) return;
+    ctx.save();
+    ctx.fillStyle = isDark ? "rgba(236, 246, 255, 0.94)" : "rgba(186, 214, 242, 0.96)";
+    ctx.beginPath();
+    ctx.moveTo(anchorX - dirSign * 6, anchorY - Math.min(8, size * 0.55));
+    ctx.quadraticCurveTo(
+      anchorX + dirSign * size * 0.95,
+      anchorY - size * 0.35,
+      anchorX + dirSign * size * 0.82,
+      anchorY + size * 0.62
+    );
+    ctx.quadraticCurveTo(
+      anchorX + dirSign * size * 0.25,
+      anchorY + size * 0.28,
+      anchorX - dirSign * 4,
+      anchorY + 1.5
+    );
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+  if (surf.corniceL > 1.8) {
+    const startX = surf.left + surf.minBin * BIN_PX;
+    drawLip(startX, surf.top + 1, surf.corniceL, -1);
+  }
+  if (surf.corniceR > 1.8) {
+    const endX = surf.left + surf.maxBin * BIN_PX;
+    drawLip(endX, surf.top + 1, surf.corniceR, 1);
+  }
+  if (surf.crust > 0.22) {
+    ctx.save();
+    const alpha = Math.min(0.75, surf.crust * 0.68);
+    ctx.strokeStyle = isDark ? `rgba(255, 255, 255, ${alpha.toFixed(2)})` : `rgba(240, 249, 255, ${(alpha * 0.95).toFixed(2)})`;
+    ctx.lineWidth = 1.45;
+    let started = false;
+    ctx.beginPath();
+    for (let b = surf.minBin + 1; b < surf.maxBin; b++) {
+      const hVal = surf.bins[b];
+      if (hVal <= 2.2) {
+        started = false;
+        continue;
+      }
+      const x = surf.left + b * BIN_PX;
+      const y = baseSurfaceY(surf, b, BIN_PX) - hVal;
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+function stepIceAndThaw(state) {
+  const {
+    surfaces,
+    bottomBins,
+    maxBottomH,
+    viewportW,
+    viewportH,
+    iciclesOn,
+    thawMode,
+    mouseX,
+    mouseY,
+    shards,
+    drips,
+    steam,
+    onSnapSound
+  } = state;
+  const isAmbientThaw = thawMode === "ambient" || thawMode === "on" || thawMode === "true";
+  const isWarmCursor = thawMode === "cursor" || isAmbientThaw;
+  if (isAmbientThaw) {
+    for (let b = 0; b < bottomBins.length; b++) {
+      if (bottomBins[b] > 0.2) {
+        bottomBins[b] = Math.max(0, bottomBins[b] - 0.045);
+        if (Math.random() < 25e-4 && steam.length < 90) {
+          steam.push({
+            x: b * BIN_PX,
+            y: viewportH - bottomBins[b] - 2,
+            vx: -0.2 + Math.random() * 0.4,
+            vy: -0.45 - Math.random() * 0.45,
+            r: 4 + Math.random() * 5,
+            alpha: 0.28
+          });
+        }
+      }
+    }
+  }
+  if (isWarmCursor && mouseX > 0 && mouseY > 0) {
+    const bc = Math.round(mouseX / BIN_PX);
+    for (let k = -12; k <= 12; k++) {
+      const idx = bc + k;
+      if (idx < 0 || idx >= bottomBins.length) continue;
+      const topY = viewportH - bottomBins[idx];
+      const dist = Math.hypot(idx * BIN_PX - mouseX, topY - mouseY);
+      if (dist < 64 && bottomBins[idx] > 0.3) {
+        const melt = (1 - dist / 64) * 0.9;
+        bottomBins[idx] = Math.max(0, bottomBins[idx] - melt);
+        if (Math.random() < 0.08 && steam.length < 90) {
+          steam.push({
+            x: idx * BIN_PX + (-3 + Math.random() * 6),
+            y: topY - 2,
+            vx: -0.25 + Math.random() * 0.5,
+            vy: -0.6 - Math.random() * 0.55,
+            r: 3.5 + Math.random() * 4.5,
+            alpha: 0.34
+          });
+        }
+      }
+    }
+  }
+  for (let s = 0; s < surfaces.length; s++) {
+    const surf = surfaces[s];
+    if (isAmbientThaw) {
+      for (let b = surf.minBin; b <= surf.maxBin; b++) {
+        if (surf.bins[b] > 0.2) {
+          surf.bins[b] = Math.max(0, surf.bins[b] - 0.038);
+          if (Math.random() < 3e-3 && steam.length < 90) {
+            steam.push({
+              x: surf.left + b * BIN_PX,
+              y: baseSurfaceY(surf, b, BIN_PX) - surf.bins[b] - 2,
+              vx: -0.2 + Math.random() * 0.4,
+              vy: -0.45 - Math.random() * 0.4,
+              r: 3.5 + Math.random() * 4,
+              alpha: 0.26
+            });
+          }
+        }
+      }
+    }
+    if (isWarmCursor && mouseX >= surf.left - 50 && mouseX <= surf.right + 50) {
+      const lc = Math.round((mouseX - surf.left) / BIN_PX);
+      for (let m = -10; m <= 10; m++) {
+        const idx = lc + m;
+        if (idx < surf.minBin || idx > surf.maxBin) continue;
+        const topY = baseSurfaceY(surf, idx, BIN_PX) - surf.bins[idx];
+        const dist = Math.hypot(surf.left + idx * BIN_PX - mouseX, topY - mouseY);
+        if (dist < 56 && surf.bins[idx] > 0.3) {
+          surf.bins[idx] = Math.max(0, surf.bins[idx] - (1 - dist / 56) * 0.85);
+          if (Math.random() < 0.09 && steam.length < 90) {
+            steam.push({
+              x: surf.left + idx * BIN_PX,
+              y: topY - 2,
+              vx: -0.25 + Math.random() * 0.5,
+              vy: -0.6 - Math.random() * 0.5,
+              r: 3.5 + Math.random() * 4,
+              alpha: 0.32
+            });
+          }
+        }
+      }
+    }
+    if (!iciclesOn || surf.shape === "text" || surf.shape === "circle") continue;
+    if (!surf.el || !surf.bottom || surf.bottom < 0 || surf.bottom > viewportH - 12) continue;
+    if (surf.width < 90 || surf.bottom - surf.top < 28) continue;
+    const icicles = ensureElementIcicles(surf.el, surf.width);
+    for (let i = 0; i < icicles.length; i++) {
+      const ic = icicles[i];
+      const ix = surf.left + surf.width * ic.frac;
+      const iy = surf.bottom - 1;
+      const topBin = Math.max(
+        surf.minBin,
+        Math.min(surf.maxBin, Math.round(surf.width * ic.frac / BIN_PX))
+      );
+      const snowFeed = surf.bins[topBin] || 0;
+      if (snowFeed > 1.8 && ic.len < ic.maxLen) {
+        const growRate = isAmbientThaw ? 0.075 : 0.032;
+        ic.len = Math.min(ic.maxLen, ic.len + growRate);
+      } else if (isAmbientThaw && snowFeed <= 0.5 && ic.len > 0) {
+        ic.len = Math.max(0, ic.len - 0.04);
+      }
+      if (ic.len < 4) continue;
+      if (mouseX >= ix - ic.width - 9 && mouseX <= ix + ic.width + 9 && mouseY >= iy && mouseY <= iy + ic.len + 8) {
+        if (shards.length < 60) {
+          shards.push({
+            x: ix,
+            y: iy + ic.len * 0.45,
+            len: ic.len * 0.85,
+            w: ic.width,
+            vx: -0.8 + Math.random() * 1.6,
+            vy: 0.8,
+            rot: 0,
+            vrot: -0.12 + Math.random() * 0.24,
+            alpha: 0.95
+          });
+        }
+        ic.len = 1.5;
+        if (typeof onSnapSound === "function") onSnapSound(ix / Math.max(1, viewportW));
+        continue;
+      }
+      ic.dripTimer--;
+      if (ic.dripTimer <= 0) {
+        ic.dripTimer = isAmbientThaw ? 28 + Math.floor(Math.random() * 45) : 110 + Math.floor(Math.random() * 160);
+        if (ic.len > 7 && drips.length < 70) {
+          drips.push({
+            x: ix,
+            y: iy + ic.len,
+            vy: 1.1,
+            originEl: surf.el
+          });
+        }
+      }
+    }
+  }
+  for (let d = drips.length - 1; d >= 0; d--) {
+    const dr = drips[d];
+    dr.vy = Math.min(6.8, dr.vy + 0.18);
+    dr.y += dr.vy;
+    if (dr.y > viewportH + 10) {
+      drips.splice(d, 1);
+      continue;
+    }
+    let splashed = false;
+    for (let s = 0; s < surfaces.length; s++) {
+      const surf = surfaces[s];
+      if (surf.el === dr.originEl || surf.shape === "text") continue;
+      if (dr.x < surf.left + 8 || dr.x > surf.right - 8) continue;
+      const bIdx = Math.max(
+        surf.minBin,
+        Math.min(surf.maxBin, Math.round((dr.x - surf.left) / BIN_PX))
+      );
+      const topY = baseSurfaceY(surf, bIdx, BIN_PX) - surf.bins[bIdx];
+      if (dr.y >= topY && dr.y <= topY + 9) {
+        if (!isAmbientThaw) {
+          depositOnSurface(surf, (dr.x - surf.left) / BIN_PX, 1.2, 0.45, BIN_PX);
+        }
+        splashed = true;
+        break;
+      }
+    }
+    if (splashed) {
+      drips.splice(d, 1);
+      continue;
+    }
+    const fb = Math.max(0, Math.min(bottomBins.length - 1, Math.round(dr.x / BIN_PX)));
+    if (dr.y >= viewportH - bottomBins[fb]) {
+      if (!isAmbientThaw) {
+        depositBottom(bottomBins, dr.x / BIN_PX, 1.1, maxBottomH, 0.35);
+      }
+      drips.splice(d, 1);
+    }
+  }
+  for (let k = shards.length - 1; k >= 0; k--) {
+    const sh = shards[k];
+    sh.vy = Math.min(7.5, sh.vy + 0.22);
+    sh.x += sh.vx;
+    sh.y += sh.vy;
+    sh.rot += sh.vrot;
+    sh.alpha -= 8e-3;
+    if (sh.alpha <= 0.04 || sh.y > viewportH + 30) {
+      shards.splice(k, 1);
+    }
+  }
+  for (let v = steam.length - 1; v >= 0; v--) {
+    const st = steam[v];
+    st.x += st.vx;
+    st.y += st.vy;
+    st.r += 0.14;
+    st.alpha -= 55e-4;
+    if (st.alpha <= 0.01) {
+      steam.splice(v, 1);
+    }
+  }
+}
+function shatterIciclesNear(surfaces, x, y, radius, shards) {
+  let broken = 0;
+  for (let s = 0; s < surfaces.length; s++) {
+    const surf = surfaces[s];
+    if (!surf.el || !surf.el.__snowIcicles || !surf.bottom) continue;
+    if (Math.abs(surf.bottom - y) > radius + 36) continue;
+    const list = surf.el.__snowIcicles;
+    for (let i = 0; i < list.length; i++) {
+      const ic = list[i];
+      if (ic.len < 4) continue;
+      const ix = surf.left + surf.width * ic.frac;
+      if (Math.abs(ix - x) <= radius) {
+        if (shards && shards.length < 60) {
+          shards.push({
+            x: ix,
+            y: surf.bottom + ic.len * 0.4,
+            len: ic.len * 0.85,
+            w: ic.width,
+            vx: -1.5 + Math.random() * 3,
+            vy: 0.6 + Math.random() * 1.2,
+            rot: 0,
+            vrot: -0.18 + Math.random() * 0.36,
+            alpha: 0.95
+          });
+        }
+        ic.len = 1;
+        broken++;
+      }
+    }
+  }
+  return broken;
+}
+function drawIceAndSteam(ctx, surfaces, shards, drips, steam, iciclesOn, isDark) {
+  if (iciclesOn) {
+    for (let s = 0; s < surfaces.length; s++) {
+      const surf = surfaces[s];
+      if (surf.shape === "text" || surf.shape === "circle") continue;
+      if (!surf.el || !surf.el.__snowIcicles || !surf.bottom) continue;
+      const icicles = surf.el.__snowIcicles;
+      const baseY = surf.bottom - 1;
+      for (let i = 0; i < icicles.length; i++) {
+        const ic = icicles[i];
+        if (ic.len < 2.2) continue;
+        const ix = surf.left + surf.width * ic.frac;
+        const hw = ic.width;
+        const grad = ctx.createLinearGradient(ix, baseY, ix, baseY + ic.len);
+        if (isDark) {
+          grad.addColorStop(0, "rgba(224, 242, 254, 0.88)");
+          grad.addColorStop(0.55, "rgba(186, 230, 253, 0.68)");
+          grad.addColorStop(1, "rgba(240, 249, 255, 0.95)");
+        } else {
+          grad.addColorStop(0, "rgba(125, 182, 232, 0.85)");
+          grad.addColorStop(1, "rgba(186, 222, 252, 0.92)");
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(ix - hw, baseY);
+        ctx.quadraticCurveTo(ix - hw * 0.45, baseY + ic.len * 0.6, ix, baseY + ic.len);
+        ctx.quadraticCurveTo(ix + hw * 0.45, baseY + ic.len * 0.6, ix + hw, baseY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = isDark ? "rgba(255, 255, 255, 0.65)" : "rgba(255, 255, 255, 0.85)";
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(ix - hw * 0.5, baseY + 1);
+        ctx.lineTo(ix - 0.3, baseY + ic.len * 0.82);
+        ctx.stroke();
+      }
+    }
+  }
+  if (drips.length > 0) {
+    ctx.fillStyle = isDark ? "rgba(186, 230, 253, 0.85)" : "rgba(56, 142, 212, 0.82)";
+    for (let i = 0; i < drips.length; i++) {
+      const dr = drips[i];
+      ctx.beginPath();
+      ctx.ellipse(dr.x, dr.y, 1.3, 2.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  for (let i = 0; i < shards.length; i++) {
+    const sh = shards[i];
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, sh.alpha);
+    ctx.translate(sh.x, sh.y);
+    ctx.rotate(sh.rot);
+    ctx.fillStyle = isDark ? "rgba(214, 240, 255, 0.88)" : "rgba(116, 176, 228, 0.88)";
+    ctx.beginPath();
+    ctx.moveTo(-sh.w, -sh.len * 0.45);
+    ctx.lineTo(0, sh.len * 0.55);
+    ctx.lineTo(sh.w, -sh.len * 0.45);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  for (let i = 0; i < steam.length; i++) {
+    const st = steam[i];
+    const grad = ctx.createRadialGradient(st.x, st.y, 0.5, st.x, st.y, st.r);
+    const col = isDark ? "226, 238, 250" : "148, 172, 198";
+    grad.addColorStop(0, `rgba(${col}, ${st.alpha.toFixed(3)})`);
+    grad.addColorStop(1, `rgba(${col}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// src/atmosphere.js
+function computeAlmanacPalette(isDark, enabled, now = /* @__PURE__ */ new Date()) {
+  if (!enabled) {
+    return isDark ? {
+      top: "rgba(244, 249, 255, 0.93)",
+      mid: "rgba(218, 232, 246, 0.96)",
+      bot: "rgba(188, 210, 234, 0.97)",
+      phase: "default"
+    } : {
+      top: "rgba(218, 234, 250, 0.95)",
+      mid: "rgba(194, 218, 240, 0.96)",
+      bot: "rgba(168, 198, 228, 0.97)",
+      phase: "default"
+    };
+  }
+  const hr = now.getHours() + now.getMinutes() / 60;
+  if (hr >= 6.5 && hr <= 8.75) {
+    return isDark ? {
+      top: "rgba(255, 241, 230, 0.94)",
+      mid: "rgba(226, 224, 246, 0.96)",
+      bot: "rgba(186, 202, 234, 0.97)",
+      phase: "dawn"
+    } : {
+      top: "rgba(254, 243, 232, 0.95)",
+      mid: "rgba(218, 230, 246, 0.96)",
+      bot: "rgba(176, 202, 230, 0.97)",
+      phase: "dawn"
+    };
+  }
+  if (hr >= 15.25 && hr <= 17.75) {
+    return isDark ? {
+      top: "rgba(253, 232, 243, 0.94)",
+      mid: "rgba(216, 214, 246, 0.96)",
+      bot: "rgba(174, 194, 232, 0.97)",
+      phase: "dusk"
+    } : {
+      top: "rgba(248, 228, 240, 0.95)",
+      mid: "rgba(208, 220, 244, 0.96)",
+      bot: "rgba(168, 194, 228, 0.97)",
+      phase: "dusk"
+    };
+  }
+  if (hr >= 22 || hr <= 5.5) {
+    return isDark ? {
+      top: "rgba(232, 244, 255, 0.93)",
+      mid: "rgba(196, 220, 246, 0.96)",
+      bot: "rgba(158, 190, 228, 0.97)",
+      phase: "midnight"
+    } : {
+      top: "rgba(214, 232, 250, 0.95)",
+      mid: "rgba(188, 214, 240, 0.96)",
+      bot: "rgba(162, 194, 226, 0.97)",
+      phase: "midnight"
+    };
+  }
+  return isDark ? {
+    top: "rgba(244, 249, 255, 0.93)",
+    mid: "rgba(218, 232, 246, 0.96)",
+    bot: "rgba(188, 210, 234, 0.97)",
+    phase: "day"
+  } : {
+    top: "rgba(222, 238, 252, 0.95)",
+    mid: "rgba(196, 220, 242, 0.96)",
+    bot: "rgba(170, 200, 230, 0.97)",
+    phase: "day"
+  };
+}
+function drawAuroraAndDiamondDust(ctx, w, h, frame, isDark) {
+  const ribbonH = Math.min(280, h * 0.34);
+  const t = frame * 8e-3;
+  ctx.save();
+  const bands = isDark ? [
+    { col: "52, 211, 153", amp: 24, freq: 42e-4, speed: 1, alpha: 0.16, yOff: 0.38 },
+    { col: "56, 189, 248", amp: 30, freq: 31e-4, speed: -0.75, alpha: 0.13, yOff: 0.52 },
+    { col: "167, 139, 250", amp: 18, freq: 54e-4, speed: 1.25, alpha: 0.1, yOff: 0.28 }
+  ] : [
+    { col: "16, 185, 129", amp: 22, freq: 42e-4, speed: 1, alpha: 0.09, yOff: 0.36 },
+    { col: "2, 132, 199", amp: 26, freq: 31e-4, speed: -0.75, alpha: 0.08, yOff: 0.5 }
+  ];
+  for (let b = 0; b < bands.length; b++) {
+    const bd = bands[b];
+    const grad = ctx.createLinearGradient(0, 0, 0, ribbonH);
+    grad.addColorStop(0, `rgba(${bd.col}, 0)`);
+    grad.addColorStop(0.35, `rgba(${bd.col}, ${bd.alpha})`);
+    grad.addColorStop(0.75, `rgba(${bd.col}, ${(bd.alpha * 0.55).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(${bd.col}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    const step = 32;
+    for (let x = 0; x <= w + step; x += step) {
+      const wave = Math.sin(x * bd.freq + t * bd.speed) * bd.amp + Math.cos(x * bd.freq * 1.9 - t * bd.speed * 0.6) * (bd.amp * 0.45);
+      ctx.lineTo(x, ribbonH * bd.yOff + wave);
+    }
+    ctx.lineTo(w, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const glintCount = 14;
+  for (let i = 0; i < glintCount; i++) {
+    const seed = i * 97.31;
+    const gx = ((seed * 43.7 + frame * 0.25) % w + w) % w;
+    const gy = (seed * 19.3 + frame * 0.12) % (h * 0.72);
+    const twinkle = Math.sin(frame * 0.09 + seed);
+    if (twinkle < 0.55) continue;
+    const a = (twinkle - 0.55) * (isDark ? 0.95 : 0.65);
+    const hueCol = i % 3 === 0 ? "253, 224, 71" : i % 3 === 1 ? "186, 230, 253" : "244, 182, 214";
+    ctx.strokeStyle = `rgba(${hueCol}, ${a.toFixed(2)})`;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy - 8);
+    ctx.lineTo(gx, gy + 8);
+    ctx.moveTo(gx - 4, gy);
+    ctx.lineTo(gx + 4, gy);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function collectDomLights(customSelector, viewportW, viewportH) {
+  if (typeof document === "undefined") return [];
+  const selectors = ["[data-snow-light]"];
+  if (customSelector && customSelector.trim()) selectors.push(customSelector.trim());
+  let nodes = [];
+  try {
+    nodes = document.querySelectorAll(selectors.join(", "));
+  } catch (_) {
+  }
+  const out = [];
+  for (let i = 0; i < nodes.length && out.length < 12; i++) {
+    const el = nodes[i];
+    if (el.offsetParent === null) continue;
+    const r = el.getBoundingClientRect();
+    if (r.bottom < -40 || r.top > viewportH + 40 || r.right < -40 || r.left > viewportW + 40) {
+      continue;
+    }
+    const color = el.getAttribute("data-snow-light-color") || "251, 191, 36";
+    out.push({
+      x: r.left + r.width * 0.5,
+      y: r.top + r.height * 0.5,
+      radius: Math.max(95, Math.min(240, Math.max(r.width, r.height) * 2.4)),
+      color
+    });
+  }
+  return out;
+}
+function drawVolumetricLights(ctx, lights, santaFlight, isDark) {
+  ctx.save();
+  const alphaBase = isDark ? 0.16 : 0.1;
+  for (let i = 0; i < lights.length; i++) {
+    const l = lights[i];
+    const grad = ctx.createRadialGradient(l.x, l.y, 4, l.x, l.y, l.radius);
+    grad.addColorStop(0, `rgba(${l.color}, ${(alphaBase * 1.4).toFixed(3)})`);
+    grad.addColorStop(0.45, `rgba(${l.color}, ${(alphaBase * 0.65).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(${l.color}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(l.x, l.y, l.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (santaFlight && !santaFlight.done) {
+    const s = santaFlight.scale;
+    const lx = santaFlight.x + santaFlight.dir * 24 * s;
+    const ly = santaFlight.y - 8 * s;
+    const beamLen = 135 * s;
+    const grad = ctx.createLinearGradient(lx, ly, lx + santaFlight.dir * beamLen, ly + 28 * s);
+    grad.addColorStop(0, isDark ? "rgba(254, 240, 138, 0.34)" : "rgba(217, 119, 6, 0.22)");
+    grad.addColorStop(1, "rgba(254, 240, 138, 0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(lx + santaFlight.dir * beamLen, ly - 24 * s);
+    ctx.lineTo(lx + santaFlight.dir * beamLen, ly + 46 * s);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+var CornerFrostLayer = class {
+  constructor() {
+    this.canvas = null;
+    this.ctx = null;
+    this.w = 0;
+    this.h = 0;
+    this.level = 0;
+    this.isDark = true;
+  }
+  _drawFrostBranch(g, x, y, len, angle, depth) {
+    if (depth <= 0 || len < 3) return;
+    const ex = x + Math.cos(angle) * len;
+    const ey = y + Math.sin(angle) * len;
+    g.lineWidth = Math.max(0.7, depth * 0.65);
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(ex, ey);
+    g.stroke();
+    const sub = len * 0.64;
+    this._drawFrostBranch(g, (x + ex) * 0.5, (y + ey) * 0.5, sub * 0.85, angle + 0.58, depth - 1);
+    this._drawFrostBranch(g, (x + ex) * 0.5, (y + ey) * 0.5, sub * 0.85, angle - 0.58, depth - 1);
+    this._drawFrostBranch(g, ex, ey, sub, angle + 0.22, depth - 1);
+    this._drawFrostBranch(g, ex, ey, sub, angle - 0.22, depth - 1);
+  }
+  rebuild(w, h, isDark) {
+    if (typeof document === "undefined") return;
+    const scale = 0.5;
+    const cw = Math.max(160, Math.floor(w * scale));
+    const ch = Math.max(120, Math.floor(h * scale));
+    if (!this.canvas) {
+      this.canvas = document.createElement("canvas");
+      this.ctx = this.canvas.getContext("2d");
+    }
+    this.canvas.width = cw;
+    this.canvas.height = ch;
+    this.w = cw;
+    this.h = ch;
+    this.isDark = isDark;
+    const g = this.ctx;
+    g.clearRect(0, 0, cw, ch);
+    const col = isDark ? "218, 240, 255" : "118, 168, 214";
+    const corners = [
+      [0, 0, 0.65],
+      [cw, 0, 2.48],
+      [0, ch, -0.65],
+      [cw, ch, -2.48]
+    ];
+    const reach = Math.min(cw, ch) * 0.26;
+    for (const [cx, cy, baseAng] of corners) {
+      const grad = g.createRadialGradient(cx, cy, 2, cx, cy, reach);
+      grad.addColorStop(0, `rgba(${col}, 0.28)`);
+      grad.addColorStop(0.55, `rgba(${col}, 0.09)`);
+      grad.addColorStop(1, `rgba(${col}, 0)`);
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(cx, cy, reach, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = `rgba(${col}, 0.48)`;
+      g.lineCap = "round";
+      for (let fan = -2; fan <= 2; fan++) {
+        this._drawFrostBranch(g, cx, cy, reach * 0.44, baseAng + fan * 0.26, 4);
+      }
+    }
+  }
+  wipeAt(clientX, clientY, viewportW, viewportH) {
+    if (!this.ctx || this.level <= 0.02) return;
+    const sx = clientX / Math.max(1, viewportW) * this.w;
+    const sy = clientY / Math.max(1, viewportH) * this.h;
+    const g = this.ctx;
+    g.save();
+    g.globalCompositeOperation = "destination-out";
+    const r = 34;
+    const grad = g.createRadialGradient(sx, sy, 4, sx, sy, r);
+    grad.addColorStop(0, "rgba(0,0,0,0.9)");
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(sx, sy, r, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+  stepAndDraw(targetCtx, viewportW, viewportH, enabled, isDark, thawActive) {
+    if (!enabled) {
+      this.level = Math.max(0, this.level - 0.03);
+      if (this.level <= 0.01) return;
+    } else {
+      if (!this.canvas || this.isDark !== isDark) {
+        this.rebuild(viewportW, viewportH, isDark);
+      }
+      const delta = thawActive ? -0.012 : 45e-4;
+      this.level = Math.max(0.08, Math.min(0.64, this.level + delta));
+    }
+    if (this.canvas && this.level > 0.01) {
+      targetCtx.save();
+      targetCtx.globalAlpha = this.level;
+      targetCtx.drawImage(this.canvas, 0, 0, viewportW, viewportH);
+      targetCtx.restore();
+    }
+  }
+};
+
+// src/world.js
+function isInteractiveTarget(el) {
+  if (!el || typeof el.closest !== "function") return false;
+  return Boolean(
+    el.closest(
+      'a, button, input, select, textarea, label, summary, details, [role="button"], [contenteditable="true"], snow-drift'
+    )
+  );
+}
+var SnowballManager = class {
+  constructor() {
+    this.packing = null;
+    this.balls = [];
+  }
+  tryStartPack(clientX, clientY, targetEl, altKey, surfaces, bottomBins, viewportH) {
+    if (!altKey && isInteractiveTarget(targetEl)) return false;
+    let scooped = false;
+    const fb = Math.max(0, Math.min(bottomBins.length - 1, Math.round(clientX / BIN_PX)));
+    if (bottomBins.length > 0 && bottomBins[fb] >= 5 && clientY >= viewportH - bottomBins[fb] - 28) {
+      for (let k = -4; k <= 4; k++) {
+        const idx = fb + k;
+        if (idx >= 0 && idx < bottomBins.length) {
+          bottomBins[idx] = Math.max(0, bottomBins[idx] - 3.2 * (1 - Math.abs(k) / 5));
+        }
+      }
+      scooped = true;
+    }
+    if (!scooped) {
+      for (let s = 0; s < surfaces.length; s++) {
+        const surf = surfaces[s];
+        if (clientX < surf.left || clientX > surf.right) continue;
+        const lb = Math.max(
+          surf.minBin,
+          Math.min(surf.maxBin, Math.round((clientX - surf.left) / BIN_PX))
+        );
+        const topY = baseSurfaceY(surf, lb, BIN_PX) - surf.bins[lb];
+        if (surf.bins[lb] >= 4 && Math.abs(clientY - topY) < 28) {
+          for (let k = -4; k <= 4; k++) {
+            const idx = lb + k;
+            if (idx >= surf.minBin && idx <= surf.maxBin) {
+              surf.bins[idx] = Math.max(0, surf.bins[idx] - 2.8 * (1 - Math.abs(k) / 5));
+            }
+          }
+          scooped = true;
+          break;
+        }
+      }
+    }
+    if (!scooped && !altKey) return false;
+    this.packing = {
+      startX: clientX,
+      startY: clientY,
+      curX: clientX,
+      curY: clientY,
+      radius: 5.5
+    };
+    return true;
+  }
+  movePack(clientX, clientY) {
+    if (!this.packing) return;
+    this.packing.curX = clientX;
+    this.packing.curY = clientY;
+    this.packing.radius = Math.min(11.5, this.packing.radius + 0.16);
+  }
+  releasePack() {
+    if (!this.packing) return null;
+    const p = this.packing;
+    this.packing = null;
+    const dx = p.curX - p.startX;
+    const dy = p.curY - p.startY;
+    const dist = Math.hypot(dx, dy);
+    const vx = dist > 8 ? Math.max(-15, Math.min(15, dx * 0.11)) : -1.5 + Math.random() * 3;
+    const vy = dist > 8 ? Math.max(-16, Math.min(10, dy * 0.11 - 3.2)) : -8.5;
+    if (this.balls.length >= 16) this.balls.shift();
+    const ball = { x: p.curX, y: p.curY, vx, vy, r: p.radius };
+    this.balls.push(ball);
+    return ball;
+  }
+  step(state) {
+    const {
+      surfaces,
+      bottomBins,
+      maxBottomH,
+      viewportW,
+      viewportH,
+      windCurrent,
+      chunks,
+      shards,
+      onSplatter
+    } = state;
+    if (this.packing && this.packing.radius < 11.5) {
+      this.packing.radius = Math.min(11.5, this.packing.radius + 0.08);
+    }
+    for (let i = this.balls.length - 1; i >= 0; i--) {
+      const b = this.balls[i];
+      b.vy = Math.min(16, b.vy + 0.34);
+      b.vx += windCurrent * 0.015;
+      b.x += b.vx;
+      b.y += b.vy;
+      if (b.x < -50 || b.x > viewportW + 50 || b.y > viewportH + 50) {
+        this.balls.splice(i, 1);
+        continue;
+      }
+      shatterIciclesNear(surfaces, b.x, b.y, b.r + 18, shards);
+      let hit = false;
+      if (b.vy > 0) {
+        for (let s = 0; s < surfaces.length; s++) {
+          const surf = surfaces[s];
+          if (b.x < surf.left + 4 || b.x > surf.right - 4) continue;
+          const lb = Math.max(
+            surf.minBin,
+            Math.min(surf.maxBin, Math.round((b.x - surf.left) / BIN_PX))
+          );
+          const baseY = baseSurfaceY(surf, lb, BIN_PX);
+          const topY = baseY - surf.bins[lb];
+          if (b.y + b.r >= topY && b.y - b.r <= baseY + 12) {
+            depositOnSurface(surf, (b.x - surf.left) / BIN_PX, b.r * 0.85, 1.4, BIN_PX);
+            hit = true;
+            break;
+          }
+        }
+      }
+      if (!hit && bottomBins.length > 0 && b.x >= 0 && b.x <= viewportW) {
+        const fb = Math.max(0, Math.min(bottomBins.length - 1, Math.round(b.x / BIN_PX)));
+        if (b.y + b.r >= viewportH - bottomBins[fb]) {
+          depositBottom(bottomBins, b.x / BIN_PX, b.r * 0.85, maxBottomH, 1.35);
+          hit = true;
+        }
+      }
+      if (hit) {
+        for (let p = 0; p < 9 && chunks.length < 320; p++) {
+          const ang = -Math.PI * Math.random();
+          const spd = 1.2 + Math.random() * 3;
+          chunks.push({
+            x: b.x,
+            y: b.y - 2,
+            r: 1.6 + Math.random() * 2,
+            vx: Math.cos(ang) * spd + b.vx * 0.18,
+            vy: Math.sin(ang) * spd - 0.6,
+            alpha: 0.9,
+            originEl: null
+          });
+        }
+        if (typeof onSplatter === "function") onSplatter(b.x, b.y);
+        this.balls.splice(i, 1);
+      }
+    }
+  }
+  draw(ctx, isDark) {
+    if (this.packing) {
+      const p = this.packing;
+      const dx = p.curX - p.startX;
+      const dy = p.curY - p.startY;
+      const dist = Math.hypot(dx, dy);
+      const vx = dist > 8 ? Math.max(-15, Math.min(15, dx * 0.11)) : 0;
+      const vy = dist > 8 ? Math.max(-16, Math.min(10, dy * 0.11 - 3.2)) : -8.5;
+      ctx.save();
+      ctx.strokeStyle = isDark ? "rgba(56, 189, 248, 0.65)" : "rgba(2, 132, 199, 0.65)";
+      ctx.setLineDash([4, 5]);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      let sx = p.curX;
+      let sy = p.curY;
+      let svx = vx;
+      let svy = vy;
+      ctx.moveTo(sx, sy);
+      for (let t = 0; t < 18; t++) {
+        svy += 0.34;
+        sx += svx;
+        sy += svy;
+        ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
+      ctx.restore();
+      this._drawBall(ctx, p.curX, p.curY, p.radius, isDark);
+    }
+    for (let i = 0; i < this.balls.length; i++) {
+      const b = this.balls[i];
+      this._drawBall(ctx, b.x, b.y, b.r, isDark);
+    }
+  }
+  _drawBall(ctx, x, y, r, isDark) {
+    const grad = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r);
+    if (isDark) {
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(1, "#cbd5e1");
+    } else {
+      grad.addColorStop(0, "#f8fafc");
+      grad.addColorStop(1, "#94a3b8");
+    }
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+};
+var WinterBirdFlock = class {
+  constructor() {
+    this.birds = [];
+    this.nextSpawnTimer = 140;
+  }
+  startleNear(x, y, radius = 95) {
+    for (let i = 0; i < this.birds.length; i++) {
+      const b = this.birds[i];
+      if (b.state === "perched" && Math.hypot(b.x - x, b.y - y) < radius) {
+        b.state = "leaving";
+        b.vx = (b.x >= x ? 1 : -1) * (2.2 + Math.random() * 1.4);
+        b.vy = -2.2 - Math.random() * 1.2;
+        b.dir = b.vx >= 0 ? 1 : -1;
+      }
+    }
+  }
+  step(enabled, surfaces, viewportW, viewportH, mouseX, mouseY, santaFlight) {
+    if (!enabled) {
+      this.birds.length = 0;
+      return;
+    }
+    if (mouseX > 0 && mouseY > 0) {
+      this.startleNear(mouseX, mouseY, 82);
+    }
+    if (santaFlight && !santaFlight.done) {
+      this.startleNear(santaFlight.x, santaFlight.y, 140);
+    }
+    this.nextSpawnTimer--;
+    if (this.nextSpawnTimer <= 0 && this.birds.length < 3 && surfaces.length > 0) {
+      this.nextSpawnTimer = 260 + Math.floor(Math.random() * 340);
+      const candidates = surfaces.filter(
+        (s) => s.shape === "flat" && s.top > 70 && s.top < viewportH - 80 && s.width > 120
+      );
+      if (candidates.length > 0) {
+        const target = candidates[Math.floor(Math.random() * candidates.length)];
+        const fromLeft = Math.random() < 0.5;
+        const landOffset = (0.2 + Math.random() * 0.6) * target.width;
+        this.birds.push({
+          species: Math.random() < 0.55 ? "bullfinch" : "tit",
+          // gil vs sikorka
+          state: "arriving",
+          x: fromLeft ? -24 : viewportW + 24,
+          y: Math.max(30, target.top - 90 - Math.random() * 70),
+          vx: 0,
+          vy: 0,
+          dir: fromLeft ? 1 : -1,
+          wingPhase: Math.random() * Math.PI * 2,
+          surfaceEl: target.el,
+          localX: landOffset,
+          perchTimer: 420 + Math.floor(Math.random() * 480),
+          hopVy: 0,
+          hopOffset: 0,
+          headTilt: 0
+        });
+      }
+    }
+    for (let i = this.birds.length - 1; i >= 0; i--) {
+      const b = this.birds[i];
+      b.wingPhase += 0.36;
+      let surf = null;
+      for (let s = 0; s < surfaces.length; s++) {
+        if (surfaces[s].el === b.surfaceEl) {
+          surf = surfaces[s];
+          break;
+        }
+      }
+      if (b.state === "arriving") {
+        if (!surf) {
+          b.state = "leaving";
+          b.vx = b.dir * 2.8;
+          b.vy = -1.8;
+          continue;
+        }
+        const tx = surf.left + b.localX;
+        const bIdx = Math.max(
+          surf.minBin,
+          Math.min(surf.maxBin, Math.round(b.localX / BIN_PX))
+        );
+        const ty = baseSurfaceY(surf, bIdx, BIN_PX) - surf.bins[bIdx];
+        const dx = tx - b.x;
+        const dy = ty - b.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 6) {
+          b.state = "perched";
+          b.x = tx;
+          b.y = ty;
+        } else {
+          const spd = Math.min(3.4, Math.max(1.3, dist * 0.045));
+          b.vx = dx / dist * spd;
+          b.vy = dy / dist * spd;
+          b.dir = b.vx >= 0 ? 1 : -1;
+          b.x += b.vx;
+          b.y += b.vy;
+        }
+      } else if (b.state === "perched") {
+        if (!surf || surf.top < -30 || surf.top > viewportH + 30) {
+          this.birds.splice(i, 1);
+          continue;
+        }
+        b.perchTimer--;
+        if (b.perchTimer <= 0) {
+          b.state = "leaving";
+          b.vx = (Math.random() < 0.5 ? -1 : 1) * (2.4 + Math.random());
+          b.vy = -2.1 - Math.random();
+          b.dir = b.vx >= 0 ? 1 : -1;
+          continue;
+        }
+        if (b.hopOffset === 0 && Math.random() < 0.012) {
+          const stepX = -18 + Math.random() * 36;
+          b.localX = Math.max(24, Math.min(surf.width - 24, b.localX + stepX));
+          b.dir = stepX >= 0 ? 1 : -1;
+          b.hopVy = -2.1;
+          b.hopOffset = -0.1;
+        }
+        if (b.hopOffset < 0 || b.hopVy < 0) {
+          b.hopOffset += b.hopVy;
+          b.hopVy += 0.32;
+          if (b.hopOffset >= 0) {
+            b.hopOffset = 0;
+            b.hopVy = 0;
+          }
+        }
+        if (Math.random() < 0.025) {
+          b.headTilt = -0.25 + Math.random() * 0.5;
+        }
+        const bIdx = Math.max(
+          surf.minBin,
+          Math.min(surf.maxBin, Math.round(b.localX / BIN_PX))
+        );
+        b.x = surf.left + b.localX;
+        b.y = baseSurfaceY(surf, bIdx, BIN_PX) - surf.bins[bIdx] + b.hopOffset;
+      } else {
+        b.x += b.vx;
+        b.y += b.vy;
+        b.vy -= 0.02;
+        if (b.x < -40 || b.x > viewportW + 40 || b.y < -40) {
+          this.birds.splice(i, 1);
+        }
+      }
+    }
+  }
+  draw(ctx) {
+    for (let i = 0; i < this.birds.length; i++) {
+      const b = this.birds[i];
+      ctx.save();
+      ctx.translate(b.x, b.y - 5);
+      ctx.scale(b.dir, 1);
+      const isGil = b.species === "bullfinch";
+      const bellyCol = isGil ? "#ef4444" : "#facc15";
+      const backCol = isGil ? "#475569" : "#2563eb";
+      const capCol = "#0f172a";
+      if (b.state === "perched") {
+        ctx.strokeStyle = "#334155";
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(-1, 3.5);
+        ctx.lineTo(-1.5, 6);
+        ctx.moveTo(1.5, 3.5);
+        ctx.lineTo(1.5, 6);
+        ctx.stroke();
+      }
+      ctx.fillStyle = capCol;
+      ctx.beginPath();
+      ctx.moveTo(-4.5, 0);
+      ctx.lineTo(-10.5, -2.2);
+      ctx.lineTo(-9.8, 0.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = bellyCol;
+      ctx.beginPath();
+      ctx.ellipse(0, 0.5, 5.4, 4.3, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = backCol;
+      ctx.beginPath();
+      ctx.ellipse(-0.8, -1.2, 4.8, 2.6, -0.15, Math.PI, Math.PI * 2);
+      ctx.fill();
+      if (b.state !== "perched") {
+        const flap = Math.sin(b.wingPhase) * 5.5;
+        ctx.fillStyle = backCol;
+        ctx.beginPath();
+        ctx.moveTo(-1.5, -1);
+        ctx.lineTo(-4.5, -3 - flap);
+        ctx.lineTo(1.8, -1.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.save();
+      ctx.translate(3.6, -2.8);
+      ctx.rotate(b.state === "perched" ? b.headTilt : 0);
+      ctx.fillStyle = capCol;
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.1, 0, Math.PI * 2);
+      ctx.fill();
+      if (!isGil) {
+        ctx.fillStyle = "#f8fafc";
+        ctx.beginPath();
+        ctx.arc(0.5, 0.6, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#f59e0b";
+      ctx.beginPath();
+      ctx.moveTo(2.8, -0.6);
+      ctx.lineTo(5, 0.2);
+      ctx.lineTo(2.8, 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      ctx.restore();
+    }
+  }
+};
+var ChimneyManager = class {
+  constructor() {
+    this.smoke = [];
+    this.chimneys = [];
+  }
+  scan(enabled, customSelector, surfaces, viewportW, viewportH) {
+    this.chimneys = [];
+    if (!enabled || typeof document === "undefined") return;
+    const selectors = ["[data-snow-chimney]"];
+    if (customSelector && customSelector.trim()) selectors.push(customSelector.trim());
+    let nodes = [];
+    try {
+      nodes = document.querySelectorAll(selectors.join(", "));
+    } catch (_) {
+    }
+    if (nodes.length === 0 && surfaces.length > 0) {
+      for (let s = 0; s < surfaces.length; s++) {
+        const surf = surfaces[s];
+        if (surf.shape === "flat" && surf.width >= 220 && surf.top > 45 && surf.top < viewportH - 80) {
+          this.chimneys.push({
+            x: surf.right - 34,
+            y: surf.top,
+            el: surf.el
+          });
+          break;
+        }
+      }
+      return;
+    }
+    for (let i = 0; i < nodes.length && this.chimneys.length < 8; i++) {
+      const el = nodes[i];
+      if (el.offsetParent === null) continue;
+      const r = el.getBoundingClientRect();
+      if (r.top < 16 || r.top > viewportH - 20 || r.right < 20 || r.left > viewportW - 20) {
+        continue;
+      }
+      this.chimneys.push({
+        x: r.right - Math.min(36, r.width * 0.18),
+        y: r.top,
+        el
+      });
+    }
+  }
+  step(enabled, windCurrent, frameCounter) {
+    if (enabled && frameCounter % 9 === 0) {
+      for (let i = 0; i < this.chimneys.length; i++) {
+        const ch = this.chimneys[i];
+        if (this.smoke.length < 110) {
+          this.smoke.push({
+            x: ch.x + (-1.5 + Math.random() * 3),
+            y: ch.y - 14,
+            vx: windCurrent * 0.25 + (-0.15 + Math.random() * 0.3),
+            vy: -0.55 - Math.random() * 0.35,
+            r: 3.5 + Math.random() * 2.5,
+            alpha: 0.36,
+            age: 0
+          });
+        }
+      }
+    }
+    for (let i = this.smoke.length - 1; i >= 0; i--) {
+      const p = this.smoke[i];
+      p.age++;
+      p.vx += (windCurrent * 0.38 - p.vx) * 0.03;
+      p.x += p.vx + Math.sin(p.age * 0.08) * 0.18;
+      p.y += p.vy;
+      p.r += 0.11;
+      p.alpha -= 32e-4;
+      if (p.alpha <= 0.01) {
+        this.smoke.splice(i, 1);
+      }
+    }
+  }
+  draw(ctx, enabled, isDark) {
+    for (let i = 0; i < this.smoke.length; i++) {
+      const p = this.smoke[i];
+      const col = isDark ? "203, 213, 225" : "100, 116, 139";
+      const grad = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, p.r);
+      grad.addColorStop(0, `rgba(${col}, ${p.alpha.toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${col}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (!enabled) return;
+    for (let i = 0; i < this.chimneys.length; i++) {
+      const ch = this.chimneys[i];
+      ctx.save();
+      ctx.translate(ch.x, ch.y);
+      ctx.fillStyle = isDark ? "#9a3412" : "#b45309";
+      ctx.fillRect(-8, -13, 16, 14);
+      ctx.fillStyle = isDark ? "#7c2d12" : "#92400e";
+      ctx.fillRect(-10, -15, 20, 3.5);
+      ctx.fillStyle = isDark ? "#f1f5f9" : "#dbeafe";
+      ctx.beginPath();
+      ctx.ellipse(-6.5, -15.2, 4.2, 1.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(6.5, -15.2, 4.2, 1.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+};
+
+// src/audio.js
+var lastHapticMs = 0;
+function triggerMicroHaptic(enabled, ms = 8) {
+  if (!enabled || typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
+    return;
+  }
+  const now = Date.now();
+  if (now - lastHapticMs < 95) return;
+  lastHapticMs = now;
+  try {
+    navigator.vibrate(ms);
+  } catch (_) {
+  }
+}
+var WinterAudioSynth = class {
+  constructor() {
+    this.ctx = null;
+    this.noiseBuf = null;
+    this.windGain = null;
+    this.windFilter = null;
+    this.enabled = false;
+    this.lastCrunchTime = 0;
+    this.bellTick = 0;
+  }
+  setEnabled(on) {
+    this.enabled = Boolean(on);
+    if (!this.enabled && this.windGain && this.ctx) {
+      try {
+        this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+      } catch (_) {
+      }
+    } else if (this.enabled) {
+      this.unlock();
+    }
+  }
+  unlock() {
+    if (!this.enabled || typeof window === "undefined") return false;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return false;
+    if (!this.ctx) {
+      try {
+        this.ctx = new AudioCtx();
+        const sr = this.ctx.sampleRate;
+        const len = sr * 2;
+        this.noiseBuf = this.ctx.createBuffer(1, len, sr);
+        const data = this.noiseBuf.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < len; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.99765 * b0 + white * 0.099046;
+          b1 = 0.963 * b1 + white * 0.2965164;
+          b2 = 0.57 * b2 + white * 1.0526913;
+          data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.18;
+        }
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        src.loop = true;
+        this.windFilter = this.ctx.createBiquadFilter();
+        this.windFilter.type = "bandpass";
+        this.windFilter.frequency.value = 340;
+        this.windFilter.Q.value = 2.8;
+        this.windGain = this.ctx.createGain();
+        this.windGain.gain.value = 0;
+        src.connect(this.windFilter);
+        this.windFilter.connect(this.windGain);
+        this.windGain.connect(this.ctx.destination);
+        src.start();
+      } catch (_) {
+        this.ctx = null;
+        return false;
+      }
+    }
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {
+      });
+    }
+    return Boolean(this.ctx && this.ctx.state === "running");
+  }
+  _panNode(panVal) {
+    if (!this.ctx) return null;
+    if (typeof this.ctx.createStereoPanner === "function") {
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, panVal || 0));
+      p.connect(this.ctx.destination);
+      return p;
+    }
+    return this.ctx.destination;
+  }
+  stepAmbient(windCurrent, santaFlight, viewportW) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const absW = Math.abs(windCurrent);
+    const targetGain = Math.min(0.055, absW * 0.014);
+    const targetFreq = 260 + Math.min(680, absW * 185);
+    this.windGain.gain.setTargetAtTime(targetGain, now, 0.12);
+    this.windFilter.frequency.setTargetAtTime(targetFreq, now, 0.15);
+    if (santaFlight && !santaFlight.done && santaFlight.x > -80 && santaFlight.x < viewportW + 80) {
+      this.bellTick++;
+      const cadence = santaFlight.speedMult >= 5 ? 5 : 10;
+      if (this.bellTick % cadence === 0) {
+        const pan = santaFlight.x / Math.max(1, viewportW) * 2 - 1;
+        const doppler = 1 + santaFlight.dir * (0.5 - santaFlight.x / Math.max(1, viewportW)) * 0.08;
+        this.playSleighBell(pan, doppler);
+      }
+    }
+  }
+  playCrunch(pan = 0, intensity = 1) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running" || !this.noiseBuf) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastCrunchTime < 0.055) return;
+    this.lastCrunchTime = now;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.playbackRate.value = 1.2 + Math.random() * 0.5;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 1550;
+    const gain = this.ctx.createGain();
+    const vol = Math.min(0.08, 0.032 * intensity);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(8e-4, now + 0.048);
+    const dest = this._panNode(pan);
+    src.connect(hp);
+    hp.connect(gain);
+    gain.connect(dest);
+    src.start(now, Math.random() * 1.2, 0.055);
+  }
+  playAvalanche(pan = 0) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running" || !this.noiseBuf) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(190, now);
+    lp.frequency.exponentialRampToValueAtTime(65, now + 0.38);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(1e-3, now);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(1e-3, now + 0.42);
+    const dest = this._panNode(pan);
+    src.connect(lp);
+    lp.connect(gain);
+    gain.connect(dest);
+    src.start(now, Math.random() * 0.8, 0.45);
+  }
+  playChime(pan = 0, high = false) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const freqs = high ? [1760, 2637] : [1174.66, 1567.98, 2349.32];
+    const dest = this._panNode(pan);
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freqs[i], now + i * 0.03);
+      gain.gain.setValueAtTime(0.032, now + i * 0.03);
+      gain.gain.exponentialRampToValueAtTime(5e-4, now + i * 0.03 + 0.28);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(now + i * 0.03);
+      osc.stop(now + i * 0.03 + 0.3);
+    }
+  }
+  playSleighBell(pan = 0, doppler = 1) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const dest = this._panNode(pan);
+    const freqs = [2637 * doppler, 3520 * doppler, 4698 * doppler];
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = freqs[i];
+      gain.gain.setValueAtTime(0.014, now);
+      gain.gain.exponentialRampToValueAtTime(4e-4, now + 0.09);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.095);
+    }
+  }
+  destroy() {
+    if (this.ctx) {
+      try {
+        this.ctx.close();
+      } catch (_) {
+      }
+      this.ctx = null;
+    }
+  }
+};
+
+// src/webgl-xray.js
+var ParallaxBackgroundSnow = class {
+  constructor() {
+    this.canvas = null;
+    this.ctx = null;
+    this.flakes = [];
+    this.w = 0;
+    this.h = 0;
+  }
+  mount(shadowRoot) {
+    if (this.canvas || typeof document === "undefined") return;
+    const c = document.createElement("canvas");
+    c.setAttribute("part", "parallax-canvas");
+    c.setAttribute("aria-hidden", "true");
+    c.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:var(--snow-drift-bg-z,0);display:none;";
+    shadowRoot.insertBefore(c, shadowRoot.firstChild);
+    this.canvas = c;
+    this.ctx = c.getContext("2d");
+  }
+  resize(w, h) {
+    this.w = w;
+    this.h = h;
+    if (!this.canvas || !this.ctx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.canvas.width = Math.floor(w * dpr);
+    this.canvas.height = Math.floor(h * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const count = Math.min(95, Math.max(36, Math.floor(w / 18)));
+    while (this.flakes.length < count) {
+      this.flakes.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: 0.7 + Math.random() * 1.4,
+        vy: 0.25 + Math.random() * 0.38,
+        phase: Math.random() * Math.PI * 2,
+        alpha: 0.16 + Math.random() * 0.24
+      });
+    }
+    if (this.flakes.length > count) this.flakes.length = count;
+  }
+  stepAndDraw(enabled, windCurrent, scrollDeltaY, isDark) {
+    if (!this.canvas || !this.ctx) return;
+    if (!enabled) {
+      if (this.canvas.style.display !== "none") {
+        this.canvas.style.display = "none";
+      }
+      return;
+    }
+    if (this.canvas.style.display !== "block") {
+      this.canvas.style.display = "block";
+      if (this.w > 0) this.resize(this.w, this.h);
+    }
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.w, this.h);
+    const col = isDark ? "214, 232, 250" : "100, 142, 184";
+    for (let i = 0; i < this.flakes.length; i++) {
+      const f = this.flakes[i];
+      f.phase += 0.01;
+      f.y += f.vy - scrollDeltaY * 0.22;
+      f.x += windCurrent * 0.35 + Math.sin(f.phase) * 0.2;
+      if (f.y > this.h + 8) {
+        f.y = -6;
+        f.x = Math.random() * this.w;
+      } else if (f.y < -12) {
+        f.y = this.h + 6;
+      }
+      if (f.x > this.w + 8) f.x = -6;
+      if (f.x < -8) f.x = this.w + 6;
+      ctx.fillStyle = `rgba(${col}, ${f.alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+};
+var WebGLStormRenderer = class {
+  constructor() {
+    this.canvas = null;
+    this.gl = null;
+    this.prog = null;
+    this.buf = null;
+    this.data = null;
+    this.vel = null;
+    this.count = 1600;
+    this.supported = false;
+    this.w = 0;
+    this.h = 0;
+  }
+  mount(shadowRoot, beforeNode) {
+    if (this.canvas || typeof document === "undefined") return;
+    const c = document.createElement("canvas");
+    c.setAttribute("part", "webgl-canvas");
+    c.setAttribute("aria-hidden", "true");
+    c.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:var(--snow-drift-z,9990);display:none;";
+    shadowRoot.insertBefore(c, beforeNode || null);
+    this.canvas = c;
+    const gl = c.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false }) || c.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false });
+    if (!gl) return;
+    const vsSrc = `
+      attribute vec4 a_flake;
+      uniform vec2 u_res;
+      uniform float u_dpr;
+      varying float v_alpha;
+      void main() {
+        vec2 clip = (a_flake.xy / u_res) * 2.0 - 1.0;
+        gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+        gl_PointSize = a_flake.z * u_dpr;
+        v_alpha = a_flake.w;
+      }
+    `;
+    const fsSrc = `
+      precision mediump float;
+      uniform vec3 u_col;
+      varying float v_alpha;
+      void main() {
+        vec2 p = gl_PointCoord - vec2(0.5);
+        float d = length(p) * 2.0;
+        if (d > 1.0) discard;
+        float soft = pow(1.0 - d, 1.45);
+        float a = v_alpha * soft;
+        gl_FragColor = vec4(u_col * a, a);
+      }
+    `;
+    const compile = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        gl.deleteShader(sh);
+        return null;
+      }
+      return sh;
+    };
+    const vs = compile(gl.VERTEX_SHADER, vsSrc);
+    const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) return;
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+    this.gl = gl;
+    this.prog = prog;
+    this.buf = gl.createBuffer();
+    this.locFlake = gl.getAttribLocation(prog, "a_flake");
+    this.locRes = gl.getUniformLocation(prog, "u_res");
+    this.locDpr = gl.getUniformLocation(prog, "u_dpr");
+    this.locCol = gl.getUniformLocation(prog, "u_col");
+    this.data = new Float32Array(this.count * 4);
+    this.vel = new Float32Array(this.count * 3);
+    this.supported = true;
+  }
+  resize(w, h) {
+    this.w = w;
+    this.h = h;
+    if (!this.supported || !this.canvas || !this.gl) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.canvas.width = Math.floor(w * dpr);
+    this.canvas.height = Math.floor(h * dpr);
+    this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    for (let i = 0; i < this.count; i++) {
+      const o = i * 4;
+      const v = i * 3;
+      this.data[o] = Math.random() * w;
+      this.data[o + 1] = Math.random() * h;
+      this.data[o + 2] = 2.4 + Math.random() * 5.2;
+      this.data[o + 3] = 0.22 + Math.random() * 0.58;
+      this.vel[v] = -0.3 + Math.random() * 0.6;
+      this.vel[v + 1] = 0.75 + Math.random() * 1.65;
+      this.vel[v + 2] = Math.random() * Math.PI * 2;
+    }
+  }
+  stepAndDraw(enabled, mode, windCurrent, mouseX, mouseY, isDark) {
+    if (!this.canvas) return false;
+    if (!enabled || !this.supported || mode === "off") {
+      if (this.canvas.style.display !== "none") {
+        this.canvas.style.display = "none";
+      }
+      return false;
+    }
+    if (this.canvas.style.display !== "block") {
+      this.canvas.style.display = "block";
+      if (this.w > 0) this.resize(this.w, this.h);
+    }
+    const activeCount = mode === "blizzard" ? this.count : mode === "light" ? 420 : 920;
+    const speedMult = mode === "blizzard" ? 1.85 : mode === "light" ? 0.8 : 1.05;
+    for (let i = 0; i < activeCount; i++) {
+      const o = i * 4;
+      const v = i * 3;
+      this.vel[v + 2] += 0.02 * speedMult;
+      let x = this.data[o] + this.vel[v] + windCurrent * 0.95 + Math.sin(this.vel[v + 2]) * 0.35;
+      let y = this.data[o + 1] + this.vel[v + 1] * speedMult;
+      const dx = x - mouseX;
+      const dy = y - mouseY;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < 2200 && d2 > 1) {
+        const inv = 1 / Math.sqrt(d2);
+        x += dx * inv * 2.6;
+        y += dy * inv * 1.6;
+      }
+      if (y > this.h + 10) {
+        y = -8;
+        x = Math.random() * this.w;
+      }
+      if (x > this.w + 10) x = -8;
+      if (x < -10) x = this.w + 8;
+      this.data[o] = x;
+      this.data[o + 1] = y;
+    }
+    const gl = this.gl;
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this.prog);
+    gl.uniform2f(this.locRes, this.w, this.h);
+    gl.uniform1f(this.locDpr, Math.min(window.devicePixelRatio || 1, 2));
+    if (isDark) {
+      gl.uniform3f(this.locCol, 0.92, 0.96, 1);
+    } else {
+      gl.uniform3f(this.locCol, 0.38, 0.56, 0.74);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      this.data.subarray(0, activeCount * 4),
+      gl.DYNAMIC_DRAW
+    );
+    gl.enableVertexAttribArray(this.locFlake);
+    gl.vertexAttribPointer(this.locFlake, 4, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.POINTS, 0, activeCount);
+    return true;
+  }
+};
+function drawPhysicsXRay(ctx, info) {
+  const {
+    surfaces,
+    bottomBins,
+    maxBottomH,
+    w,
+    h,
+    fps,
+    activeFlakes,
+    webglActive,
+    windCurrent,
+    mode,
+    flakeStyle
+  } = info;
+  ctx.save();
+  for (let s = 0; s < surfaces.length; s++) {
+    const surf = surfaces[s];
+    if (surf.top < -20 || surf.top > h + 20) continue;
+    ctx.strokeStyle = "rgba(34, 211, 238, 0.85)";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    for (let b = surf.minBin; b <= surf.maxBin; b++) {
+      const bx = surf.left + b * BIN_PX;
+      const by = baseSurfaceY(surf, b, BIN_PX);
+      if (b === surf.minBin) ctx.moveTo(bx, by);
+      else ctx.lineTo(bx, by);
+    }
+    ctx.stroke();
+    for (let b = surf.minBin; b <= surf.maxBin; b += 2) {
+      const val = surf.bins[b];
+      if (val < 0.4) continue;
+      const ratio = val / Math.max(1, surf.maxH);
+      ctx.strokeStyle = ratio > 0.82 ? "rgba(239, 68, 68, 0.9)" : ratio > 0.52 ? "rgba(245, 158, 11, 0.85)" : "rgba(34, 197, 94, 0.8)";
+      ctx.lineWidth = 2;
+      const bx = surf.left + b * BIN_PX;
+      const by = baseSurfaceY(surf, b, BIN_PX);
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx, by - val);
+      ctx.stroke();
+    }
+    ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillStyle = "#22d3ee";
+    ctx.fillText(
+      `${surf.shape.toUpperCase()} \xB7 maxH=${Math.round(surf.maxH)}px`,
+      surf.left + 6,
+      Math.max(12, surf.top - 6)
+    );
+  }
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
+  ctx.lineWidth = 1.5;
+  for (let b = 0; b < bottomBins.length; b += 4) {
+    const val = bottomBins[b];
+    if (val < 0.5) continue;
+    const bx = b * BIN_PX;
+    ctx.beginPath();
+    ctx.moveTo(bx, h);
+    ctx.lineTo(bx, h - val);
+    ctx.stroke();
+  }
+  if (maxBottomH < h - 4) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(244, 63, 94, 0.65)";
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(0, h - maxBottomH);
+    ctx.lineTo(w, h - maxBottomH);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(244, 63, 94, 0.9)";
+    ctx.font = "600 10px ui-monospace, monospace";
+    ctx.fillText(`FAILSAFE CAP (${Math.round(maxBottomH)}px)`, 14, h - maxBottomH - 5);
+    ctx.restore();
+  }
+  const hudX = 16;
+  const hudY = 16;
+  const hudW = 232;
+  const hudH = 104;
+  ctx.fillStyle = "rgba(9, 15, 28, 0.86)";
+  ctx.strokeStyle = "rgba(34, 211, 238, 0.45)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(hudX, hudY, hudW, hudH, 10);
+  else ctx.rect(hudX, hudY, hudW, hudH);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "#22d3ee";
+  ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText("SNOW-DRIFT X-RAY TELEMETRY", hudX + 12, hudY + 20);
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "500 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+  const rows = [
+    `FPS: ${Math.round(fps)}  |  Engine: ${webglActive ? "WebGL2+2D" : "Canvas2D"}`,
+    `Mode: ${mode} (${flakeStyle})`,
+    `Flakes: ${activeFlakes}  |  Surfaces: ${surfaces.length}`,
+    `Wind: ${windCurrent >= 0 ? "+" : ""}${windCurrent.toFixed(2)}  |  Cap: ${Math.round(maxBottomH)}px`
+  ];
+  for (let r = 0; r < rows.length; r++) {
+    ctx.fillText(rows[r], hudX + 12, hudY + 39 + r * 17);
+  }
+  ctx.restore();
+}
+
+// src/radial-menu.js
+var SECTORS = [
+  { id: "snow", label: "Snow", icon: "\u2744" },
+  { id: "ice", label: "Ice", icon: "\u{1F9CA}" },
+  { id: "thaw", label: "Thaw", icon: "\u{1F525}" },
+  { id: "sky", label: "Sky", icon: "\u{1F30C}" },
+  { id: "santa", label: "Santa", icon: "\u{1F385}" },
+  { id: "world", label: "World", icon: "\u26C4" },
+  { id: "lab", label: "Lab", icon: "\u{1F50A}" }
+];
+function polarToCartesian(cx, cy, r, angleDeg) {
+  const rad = (angleDeg - 90) * Math.PI / 180;
+  return {
+    x: cx + r * Math.cos(rad),
+    y: cy + r * Math.sin(rad)
+  };
+}
+function annularSectorPath(cx, cy, rInner, rOuter, startDeg, endDeg) {
+  const p1 = polarToCartesian(cx, cy, rOuter, startDeg);
+  const p2 = polarToCartesian(cx, cy, rOuter, endDeg);
+  const p3 = polarToCartesian(cx, cy, rInner, endDeg);
+  const p4 = polarToCartesian(cx, cy, rInner, startDeg);
+  const largeArc = endDeg - startDeg > 180 ? 1 : 0;
+  return [
+    `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`,
+    `A ${rOuter} ${rOuter} 0 ${largeArc} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`,
+    `L ${p3.x.toFixed(2)} ${p3.y.toFixed(2)}`,
+    `A ${rInner} ${rInner} 0 ${largeArc} 0 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)}`,
+    "Z"
+  ].join(" ");
+}
+var RADIAL_MENU_CSS = `
+.sd-dock-wrap{position:fixed;z-index:calc(var(--snow-drift-z,9990) + 2);display:none;align-items:center;gap:4px;padding:3px;border-radius:999px;border:1px solid rgba(148,163,184,.26);background:rgba(15,23,42,.84);color:#e2e8f0;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 8px 24px rgba(2,6,23,.28);font:500 13px/1.2 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;user-select:none}
+.sd-dock-wrap[data-visible=true]{display:inline-flex}
+.sd-dock-wrap[data-pos=bottom-right]{right:18px;bottom:18px}
+.sd-dock-wrap[data-pos=bottom-left]{left:18px;bottom:18px}
+.sd-dock-wrap[data-pos=top-right]{right:18px;top:18px}
+.sd-dock-wrap[data-pos=top-left]{left:18px;top:18px}
+.sd-dock-wrap[data-light=true]{background:rgba(255,255,255,.9);color:#0f172a;border-color:rgba(100,116,139,.25);box-shadow:0 8px 24px rgba(15,23,42,.1)}
+.sd-toggle,.sd-wheel-trigger{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:5px 11px;border-radius:999px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;transition:background-color .16s ease,color .16s ease,transform .16s cubic-bezier(.23,1,.32,1)}
+.sd-wheel-trigger{padding:5px 9px;border-left:1px solid rgba(148,163,184,.2);border-radius:0 999px 999px 0}
+.sd-wheel-trigger[data-hidden=true]{display:none}
+.sd-toggle:hover,.sd-wheel-trigger:hover{color:#38bdf8;background:rgba(56,189,248,.1)}
+.sd-dock-wrap[data-light=true] .sd-toggle:hover,.sd-dock-wrap[data-light=true] .sd-wheel-trigger:hover{color:#0284c7;background:rgba(2,132,199,.1)}
+.sd-toggle:active,.sd-wheel-trigger:active{transform:scale(.96)}
+.sd-toggle:focus-visible,.sd-wheel-trigger:focus-visible,.sd-chip:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+.sd-toggle svg,.sd-wheel-trigger svg{width:16px;height:16px;flex-shrink:0;opacity:.82}
+.sd-toggle[data-snow-active=true] svg{opacity:1;color:#38bdf8}
+.sd-dock-wrap[data-light=true] .sd-toggle[data-snow-active=true] svg{color:#0284c7}
+.sd-toggle[data-snow-mode=blizzard] svg{animation:sd-spin 3.2s linear infinite}
+@keyframes sd-spin{to{transform:rotate(360deg)}}
+.sd-radial-overlay{position:fixed;inset:0;z-index:calc(var(--snow-drift-z,9990) + 3);display:none;pointer-events:auto}
+.sd-radial-overlay[data-open=true]{display:block}
+.sd-radial-panel{position:fixed;width:308px;display:flex;flex-direction:column;align-items:center;gap:10px;transform:scale(.95);opacity:0;transition:transform .18s cubic-bezier(.23,1,.32,1),opacity .18s ease}
+.sd-radial-overlay[data-open=true] .sd-radial-panel{transform:scale(1);opacity:1}
+.sd-wheel-box{position:relative;width:276px;height:276px;border-radius:50%;background:radial-gradient(circle,rgba(15,23,42,.92) 0%,rgba(9,15,28,.96) 100%);border:1px solid rgba(148,179,214,.28);box-shadow:0 22px 54px rgba(2,6,23,.55);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.sd-radial-overlay[data-light=true] .sd-wheel-box{background:radial-gradient(circle,rgba(255,255,255,.95) 0%,rgba(241,246,251,.97) 100%);border-color:rgba(30,58,95,.2);box-shadow:0 20px 48px rgba(15,23,42,.16)}
+.sd-wheel-svg{width:276px;height:276px;display:block;overflow:visible}
+.sd-sector{fill:rgba(30,41,59,.66);stroke:rgba(148,179,214,.22);stroke-width:1.2;cursor:pointer;transition:fill .15s ease,stroke .15s ease}
+.sd-radial-overlay[data-light=true] .sd-sector{fill:rgba(226,236,248,.75);stroke:rgba(30,58,95,.16)}
+.sd-sector:hover{fill:rgba(56,189,248,.22);stroke:rgba(56,189,248,.6)}
+.sd-sector[data-selected=true]{fill:rgba(56,189,248,.28);stroke:#38bdf8;stroke-width:1.8}
+.sd-radial-overlay[data-light=true] .sd-sector[data-selected=true]{fill:rgba(2,132,199,.18);stroke:#0284c7}
+.sd-sector-label{pointer-events:none;font:600 10.5px/1 system-ui,-apple-system,sans-serif;fill:#e2e8f0;text-anchor:middle;dominant-baseline:central}
+.sd-radial-overlay[data-light=true] .sd-sector-label{fill:#0f172a}
+.sd-sector-icon{pointer-events:none;font-size:15px;text-anchor:middle;dominant-baseline:central}
+.sd-sector-dot{pointer-events:none;fill:transparent;transition:fill .15s ease}
+.sd-sector-dot[data-on=true]{fill:#38bdf8}
+.sd-radial-overlay[data-light=true] .sd-sector-dot[data-on=true]{fill:#0284c7}
+.sd-hub-btn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:88px;height:88px;border-radius:50%;border:1.5px solid rgba(56,189,248,.45);background:rgba(15,23,42,.95);color:#f1f5f9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer;font:600 11px/1.15 system-ui,-apple-system,sans-serif;box-shadow:0 4px 18px rgba(2,8,23,.4);transition:transform .15s ease,border-color .15s ease}
+.sd-radial-overlay[data-light=true] .sd-hub-btn{background:#ffffff;color:#0f172a;border-color:rgba(2,132,199,.45);box-shadow:0 4px 14px rgba(15,23,42,.1)}
+.sd-hub-btn:hover{border-color:#38bdf8;transform:translate(-50%,-50%) scale(1.03)}
+.sd-hub-sub{font-size:9.5px;font-weight:500;opacity:.72;text-transform:uppercase;letter-spacing:.04em}
+.sd-tray{width:308px;padding:12px 14px;border-radius:14px;background:rgba(13,21,36,.94);border:1px solid rgba(148,179,214,.26);color:#e2e8f0;box-shadow:0 18px 42px rgba(2,6,23,.5);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font:500 12px/1.35 system-ui,-apple-system,sans-serif}
+.sd-radial-overlay[data-light=true] .sd-tray{background:rgba(255,255,255,.95);color:#0f172a;border-color:rgba(30,58,95,.18);box-shadow:0 14px 34px rgba(15,23,42,.12)}
+.sd-tray-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)}
+.sd-tray-title{font-weight:700;font-size:12.5px;letter-spacing:-.01em;color:#38bdf8}
+.sd-radial-overlay[data-light=true] .sd-tray-title{color:#0284c7}
+.sd-close-x{border:0;background:transparent;color:inherit;opacity:.7;cursor:pointer;font-size:14px;padding:2px 6px;border-radius:6px}
+.sd-close-x:hover{opacity:1;background:rgba(148,163,184,.16)}
+.sd-presets{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.sd-grid{display:flex;flex-wrap:wrap;gap:6px}
+.sd-chip{display:inline-flex;align-items:center;gap:5px;min-height:29px;padding:4px 9px;border-radius:8px;border:1px solid rgba(148,163,184,.24);background:rgba(30,41,59,.55);color:inherit;font:600 11.5px/1.1 inherit;cursor:pointer;transition:border-color .14s ease,background-color .14s ease,color .14s ease}
+.sd-radial-overlay[data-light=true] .sd-chip{background:rgba(241,245,249,.9);border-color:rgba(100,116,139,.24)}
+.sd-chip:hover{border-color:#38bdf8}
+.sd-chip[aria-pressed=true]{background:rgba(56,189,248,.18);border-color:#38bdf8;color:#38bdf8}
+.sd-radial-overlay[data-light=true] .sd-chip[aria-pressed=true]{background:rgba(2,132,199,.12);border-color:#0284c7;color:#0284c7}
+@media (prefers-reduced-motion:reduce){.sd-toggle[data-snow-mode=blizzard] svg{animation:none}.sd-radial-panel{transition:none}}
+@media print{canvas,.sd-dock-wrap,.sd-radial-overlay{display:none!important}}
+`;
+var DIAL_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M3 12h6M15 12h6M5.64 5.64l4.24 4.24M14.12 14.12l4.24 4.24M18.36 5.64l-4.24 4.24M9.88 14.12l-4.24 4.24"/></svg>`;
+var RadialWheelController = class {
+  constructor(hostEl, shadowRoot) {
+    this.host = hostEl;
+    this.shadow = shadowRoot;
+    this.selectedSector = "snow";
+    this.isOpen = false;
+    this.overlay = null;
+    this.panel = null;
+    this.hubModeEl = null;
+    this.trayTitleEl = null;
+    this.trayBodyEl = null;
+    this.sectorEls = /* @__PURE__ */ new Map();
+    this.dotEls = /* @__PURE__ */ new Map();
+    this._onKeyDown = (e) => {
+      if (e.key === "Escape" && this.isOpen) {
+        this.close();
+      }
+    };
+  }
+  mount() {
+    if (this.overlay || typeof document === "undefined") return;
+    const overlay = document.createElement("div");
+    overlay.className = "sd-radial-overlay";
+    overlay.setAttribute("data-open", "false");
+    const cx = 138;
+    const cy = 138;
+    const rInner = 49;
+    const rOuter = 130;
+    const stepDeg = 360 / SECTORS.length;
+    const gapDeg = 2.4;
+    let svgPaths = "";
+    for (let i = 0; i < SECTORS.length; i++) {
+      const sec = SECTORS[i];
+      const start = i * stepDeg + gapDeg * 0.5;
+      const end = (i + 1) * stepDeg - gapDeg * 0.5;
+      const mid = (start + end) * 0.5;
+      const d = annularSectorPath(cx, cy, rInner, rOuter, start, end);
+      const iconPos = polarToCartesian(cx, cy, 80, mid);
+      const labelPos = polarToCartesian(cx, cy, 104, mid);
+      const dotPos = polarToCartesian(cx, cy, 121, mid);
+      svgPaths += `
+        <g data-sector-group="${sec.id}">
+          <path class="sd-sector" data-sector="${sec.id}" tabindex="0" role="button" aria-label="${sec.label} effects" d="${d}"></path>
+          <text class="sd-sector-icon" x="${iconPos.x.toFixed(1)}" y="${iconPos.y.toFixed(1)}">${sec.icon}</text>
+          <text class="sd-sector-label" x="${labelPos.x.toFixed(1)}" y="${labelPos.y.toFixed(1)}">${sec.label}</text>
+          <circle class="sd-sector-dot" data-dot="${sec.id}" cx="${dotPos.x.toFixed(1)}" cy="${dotPos.y.toFixed(1)}" r="3"></circle>
+        </g>
+      `;
+    }
+    overlay.innerHTML = `
+      <div class="sd-radial-panel" part="radial-panel">
+        <div class="sd-wheel-box">
+          <svg class="sd-wheel-svg" viewBox="0 0 276 276" aria-label="360-degree winter effects wheel">
+            ${svgPaths}
+          </svg>
+          <button type="button" class="sd-hub-btn" title="Click to cycle weather mode">
+            <span class="sd-hub-sub">Mode</span>
+            <span class="sd-hub-mode">Normal</span>
+          </button>
+        </div>
+        <div class="sd-tray" part="radial-tray">
+          <div class="sd-presets">
+            <button type="button" class="sd-chip" data-preset="cozy">Cozy Blog</button>
+            <button type="button" class="sd-chip" data-preset="wonderland">Wonderland \u2728</button>
+            <button type="button" class="sd-chip" data-preset="arctic">Arctic Storm</button>
+            <button type="button" class="sd-chip" data-preset="minimal">Minimal</button>
+          </div>
+          <div class="sd-tray-head">
+            <span class="sd-tray-title">Snow &amp; Engine</span>
+            <button type="button" class="sd-close-x" aria-label="Close effects wheel">\u2715</button>
+          </div>
+          <div class="sd-grid sd-tray-body"></div>
+        </div>
+      </div>
+    `;
+    this.shadow.appendChild(overlay);
+    this.overlay = overlay;
+    this.panel = overlay.querySelector(".sd-radial-panel");
+    this.hubModeEl = overlay.querySelector(".sd-hub-mode");
+    this.trayTitleEl = overlay.querySelector(".sd-tray-title");
+    this.trayBodyEl = overlay.querySelector(".sd-tray-body");
+    overlay.querySelectorAll(".sd-sector").forEach((el) => {
+      const id = el.getAttribute("data-sector");
+      this.sectorEls.set(id, el);
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.selectSector(id);
+      });
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          this.selectSector(id);
+        }
+      });
+    });
+    overlay.querySelectorAll(".sd-sector-dot").forEach((el) => {
+      this.dotEls.set(el.getAttribute("data-dot"), el);
+    });
+    overlay.querySelector(".sd-hub-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.host.cycleMode();
+      this.syncUI();
+    });
+    overlay.querySelector(".sd-close-x").addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.close();
+    });
+    overlay.querySelectorAll("[data-preset]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.applyPreset(btn.getAttribute("data-preset"));
+      });
+    });
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) this.close();
+    });
+  }
+  toggle(anchorEl) {
+    if (this.isOpen) this.close();
+    else this.open(anchorEl);
+  }
+  open(anchorEl) {
+    if (!this.overlay) this.mount();
+    if (!this.overlay) return;
+    this.isOpen = true;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const panelW = 308;
+    const panelH = 440;
+    let left = vw - panelW - 20;
+    let top = vh - panelH - 24;
+    const targetAnchor = anchorEl || this.shadow && this.shadow.querySelector('.sd-dock-wrap[data-visible="true"]') || null;
+    if (targetAnchor && typeof targetAnchor.getBoundingClientRect === "function") {
+      const r = targetAnchor.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        left = r.left + r.width * 0.5 - panelW * 0.5;
+        top = r.top + r.height * 0.5 - panelH * 0.5;
+      }
+    }
+    left = Math.max(16, Math.min(vw - panelW - 16, left));
+    top = Math.max(16, Math.min(vh - panelH - 16, top));
+    this.panel.style.left = `${Math.round(left)}px`;
+    this.panel.style.top = `${Math.round(top)}px`;
+    this.overlay.setAttribute("data-light", String(!this.host.isDark));
+    this.overlay.setAttribute("data-open", "true");
+    window.addEventListener("keydown", this._onKeyDown);
+    this.selectSector(this.selectedSector);
+  }
+  close() {
+    if (!this.overlay) return;
+    this.isOpen = false;
+    this.overlay.setAttribute("data-open", "false");
+    window.removeEventListener("keydown", this._onKeyDown);
+  }
+  destroy() {
+    window.removeEventListener("keydown", this._onKeyDown);
+  }
+  applyPreset(preset) {
+    const h = this.host;
+    if (preset === "minimal") {
+      h.mode = "normal";
+      h.setAttribute("flake-style", "dots");
+      for (const a of [
+        "icicles",
+        "cornices",
+        "crust",
+        "frost",
+        "aurora",
+        "lights",
+        "light-sources",
+        "almanac",
+        "snowballs",
+        "birds",
+        "chimneys",
+        "parallax",
+        "xray",
+        "debug",
+        "css-vars",
+        "audio",
+        "gyro"
+      ]) {
+        h.removeAttribute(a);
+      }
+      h.setAttribute("thaw", "off");
+      h.setAttribute("santa", "off");
+      h.setAttribute("renderer", "2d");
+    } else if (preset === "cozy") {
+      h.mode = "normal";
+      h.setAttribute("flake-style", "mixed");
+      h.setAttribute("icicles", "true");
+      h.setAttribute("crust", "true");
+      h.setAttribute("birds", "true");
+      h.setAttribute("almanac", "true");
+      h.setAttribute("scroll-physics", "true");
+      h.setAttribute("bury", "off");
+      h.setAttribute("thaw", "off");
+      h.setAttribute("santa", "off");
+      h.removeAttribute("aurora");
+      h.removeAttribute("frost");
+      h.removeAttribute("xray");
+    } else if (preset === "wonderland") {
+      h.mode = "normal";
+      h.setAttribute("flake-style", "mixed");
+      h.setAttribute("icicles", "true");
+      h.setAttribute("cornices", "true");
+      h.setAttribute("crust", "true");
+      h.setAttribute("aurora", "true");
+      h.setAttribute("frost", "true");
+      h.setAttribute("lights", "true");
+      h.setAttribute("almanac", "true");
+      h.setAttribute("birds", "true");
+      h.setAttribute("chimneys", "true");
+      h.setAttribute("snowballs", "true");
+      h.setAttribute("santa", "on");
+      h.setAttribute("santa-gifts", "normal");
+      h.setAttribute("thaw", "off");
+      h.removeAttribute("xray");
+      h.flySanta({ wake: true });
+    } else if (preset === "arctic") {
+      h.mode = "blizzard";
+      h.setAttribute("flake-style", "crystals");
+      h.setAttribute("renderer", "webgl");
+      h.setAttribute("icicles", "true");
+      h.setAttribute("cornices", "true");
+      h.setAttribute("frost", "true");
+      h.setAttribute("bury", "blizzard");
+      h.setAttribute("max-floor-height", "75vh");
+      h.setAttribute("scroll-physics", "true");
+      h.setAttribute("thaw", "off");
+    }
+    this.syncUI();
+  }
+  selectSector(id) {
+    this.selectedSector = id;
+    for (const [secId, el] of this.sectorEls.entries()) {
+      el.setAttribute("data-selected", String(secId === id));
+    }
+    this.syncUI();
+  }
+  _isFlagOn(attr, defaultOn = false) {
+    const raw = this.host.getAttribute(attr);
+    if (raw === null) return defaultOn;
+    const v = raw.trim().toLowerCase();
+    if (v === "false" || v === "0" || v === "off" || v === "no") return false;
+    return true;
+  }
+  _toggleAttr(attr, defaultOn = false) {
+    const next = !this._isFlagOn(attr, defaultOn);
+    this.host.setAttribute(attr, String(next));
+    this.syncUI();
+  }
+  _cycleAttr(attr, values, currentFallback) {
+    const cur = (this.host.getAttribute(attr) || currentFallback).trim().toLowerCase();
+    const idx = values.indexOf(cur);
+    const next = values[(idx + 1) % values.length];
+    this.host.setAttribute(attr, next);
+    this.syncUI();
+  }
+  syncUI() {
+    if (!this.overlay || !this.isOpen) return;
+    const h = this.host;
+    this.overlay.setAttribute("data-light", String(!h.isDark));
+    if (this.hubModeEl) {
+      const m = h.mode;
+      this.hubModeEl.textContent = m.charAt(0).toUpperCase() + m.slice(1);
+    }
+    const dotState = {
+      snow: h.active,
+      ice: this._isFlagOn("icicles") || this._isFlagOn("cornices") || this._isFlagOn("crust") || this._isFlagOn("css-vars"),
+      thaw: (h.getAttribute("thaw") || "off") !== "off",
+      sky: this._isFlagOn("frost") || this._isFlagOn("aurora") || this._isFlagOn("lights") || this._isFlagOn("almanac"),
+      santa: (h.getAttribute("santa") || "off") !== "off" && h.hasAttribute("santa") || this._isFlagOn("chimneys"),
+      world: this._isFlagOn("snowballs") || this._isFlagOn("birds") || this._isFlagOn("chimneys"),
+      lab: this._isFlagOn("audio") || this._isFlagOn("xray") || this._isFlagOn("debug") || this._isFlagOn("gyro")
+    };
+    for (const [k, on] of Object.entries(dotState)) {
+      const dot = this.dotEls.get(k);
+      if (dot) dot.setAttribute("data-on", String(Boolean(on)));
+    }
+    this._renderSectorTray(this.selectedSector);
+  }
+  _renderSectorTray(sec) {
+    const h = this.host;
+    const body = this.trayBodyEl;
+    if (!body) return;
+    body.innerHTML = "";
+    const addToggle = (label, isOn, onClick) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "sd-chip";
+      b.setAttribute("aria-pressed", String(Boolean(isOn)));
+      b.textContent = label;
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onClick();
+      });
+      body.appendChild(b);
+    };
+    if (sec === "snow") {
+      this.trayTitleEl.textContent = "\u2744 Snowfall & Render Engine";
+      const fStyle = h.getAttribute("flake-style") || "mixed";
+      addToggle(
+        `Flakes: ${fStyle}`,
+        true,
+        () => this._cycleAttr("flake-style", ["mixed", "crystals", "soft", "dots"], "mixed")
+      );
+      const rend = h.getAttribute("renderer") || "2d";
+      addToggle(`WebGL2 Storm`, rend === "webgl", () => {
+        h.setAttribute("renderer", rend === "webgl" ? "2d" : "webgl");
+        this.syncUI();
+      });
+      addToggle(
+        "BG Parallax",
+        this._isFlagOn("parallax"),
+        () => this._toggleAttr("parallax")
+      );
+      addToggle(
+        "Page Persist",
+        this._isFlagOn("persist"),
+        () => this._toggleAttr("persist")
+      );
+    } else if (sec === "ice") {
+      this.trayTitleEl.textContent = "\u{1F9CA} Ice, Cornices & Drift Physics";
+      addToggle(
+        "Icicles",
+        this._isFlagOn("icicles"),
+        () => this._toggleAttr("icicles")
+      );
+      addToggle(
+        "Wind Cornices",
+        this._isFlagOn("cornices"),
+        () => this._toggleAttr("cornices")
+      );
+      addToggle(
+        "Ice Crust",
+        this._isFlagOn("crust"),
+        () => this._toggleAttr("crust")
+      );
+      addToggle(
+        "Scroll Shake",
+        this._isFlagOn("scroll-physics", true),
+        () => this._toggleAttr("scroll-physics", true)
+      );
+      addToggle(
+        "CSS Card Sag",
+        this._isFlagOn("css-vars"),
+        () => this._toggleAttr("css-vars")
+      );
+      const cap = h.getAttribute("max-floor-height") || "50vh";
+      addToggle(
+        `Max: ${cap}`,
+        true,
+        () => this._cycleAttr("max-floor-height", ["64px", "25vh", "50vh", "75vh", "100vh"], "50vh")
+      );
+    } else if (sec === "thaw") {
+      this.trayTitleEl.textContent = "\u{1F525} Thaw & Warm Steam";
+      const cur = (h.getAttribute("thaw") || "off").toLowerCase();
+      addToggle("Thaw: Off", cur === "off", () => {
+        h.setAttribute("thaw", "off");
+        this.syncUI();
+      });
+      addToggle("Warm Cursor", cur === "cursor", () => {
+        h.setAttribute("thaw", "cursor");
+        this.syncUI();
+      });
+      addToggle("Full Ambient Melt", cur === "ambient", () => {
+        h.setAttribute("thaw", "ambient");
+        this.syncUI();
+      });
+      addToggle("Clear All Drifts", false, () => h.clearDrifts());
+    } else if (sec === "sky") {
+      this.trayTitleEl.textContent = "\u{1F30C} Frost, Aurora & Winter Light";
+      addToggle(
+        "Corner Frost",
+        this._isFlagOn("frost"),
+        () => this._toggleAttr("frost")
+      );
+      addToggle(
+        "Aurora & Glints",
+        this._isFlagOn("aurora"),
+        () => this._toggleAttr("aurora")
+      );
+      addToggle(
+        "Light Cones",
+        this._isFlagOn("lights"),
+        () => this._toggleAttr("lights")
+      );
+      addToggle(
+        "Dusk Almanac",
+        this._isFlagOn("almanac"),
+        () => this._toggleAttr("almanac")
+      );
+    } else if (sec === "santa") {
+      this.trayTitleEl.textContent = "\u{1F385} Santa Sleigh, Gifts & Chimneys";
+      const sOn = h.hasAttribute("santa") && h.getAttribute("santa") !== "off";
+      addToggle("Auto Sleigh", sOn, () => {
+        h.setAttribute("santa", sOn ? "off" : "on");
+        this.syncUI();
+      });
+      addToggle("Fly Now!", false, () => h.flySanta({ wake: true }));
+      const spd = h.getAttribute("santa-speed") || "1";
+      addToggle(
+        `Speed: ${spd}`,
+        true,
+        () => this._cycleAttr("santa-speed", ["chill", "1", "fast", "turbo", "supersonic"], "1")
+      );
+      const gMode = h.getAttribute("santa-gifts") || "normal";
+      addToggle(
+        `Gifts: ${gMode}`,
+        gMode !== "off",
+        () => this._cycleAttr("santa-gifts", ["normal", "rain", "rare", "off"], "normal")
+      );
+      addToggle(
+        "Chimneys",
+        this._isFlagOn("chimneys"),
+        () => this._toggleAttr("chimneys")
+      );
+    } else if (sec === "world") {
+      this.trayTitleEl.textContent = "\u26C4 Snowballs & Winter Birds";
+      addToggle(
+        "Throw Snowballs",
+        this._isFlagOn("snowballs"),
+        () => this._toggleAttr("snowballs")
+      );
+      addToggle(
+        "Winter Birds",
+        this._isFlagOn("birds"),
+        () => this._toggleAttr("birds")
+      );
+      addToggle("Pack Fresh Snow", false, () => h.seedDrifts(0.8));
+      addToggle("Trigger Avalanche", false, () => h.triggerAvalanche("all"));
+    } else if (sec === "lab") {
+      this.trayTitleEl.textContent = "\u{1F50A} Audio Synth, Mobile & X-Ray";
+      addToggle("Web Audio Synth", this._isFlagOn("audio"), () => {
+        this._toggleAttr("audio");
+      });
+      addToggle(
+        "Mobile Gyro & Haptics",
+        this._isFlagOn("gyro"),
+        () => this._toggleAttr("gyro")
+      );
+      addToggle(
+        "Physics X-Ray HUD",
+        this._isFlagOn("xray"),
+        () => this._toggleAttr("xray")
+      );
+    }
+  }
+};
+
 // src/snow-drift.js
 var DEFAULT_STORAGE_KEY = "snow-drift-mode";
+var PERSIST_SESSION_KEY = "snow-drift-persist-v2";
 var MAX_POOL = 360;
 var MAX_CHUNKS = 280;
 var MODE_LABELS = {
@@ -1187,7 +3531,29 @@ var SnowDriftElement = class extends BaseElement {
       "santa-speed",
       "santa-scale",
       "santa-gifts",
-      "santa-message"
+      "santa-message",
+      "icicles",
+      "thaw",
+      "cornices",
+      "crust",
+      "frost",
+      "aurora",
+      "lights",
+      "light-sources",
+      "almanac",
+      "scroll-physics",
+      "snowballs",
+      "gyro",
+      "haptics",
+      "birds",
+      "chimneys",
+      "css-vars",
+      "persist",
+      "audio",
+      "parallax",
+      "renderer",
+      "xray",
+      "debug"
     ];
   }
   constructor() {
@@ -1206,11 +3572,26 @@ var SnowDriftElement = class extends BaseElement {
     this._santaDust = [];
     this._santaGifts = [];
     this._nextSantaFrame = 300;
+    this._iceShards = [];
+    this._iceDrips = [];
+    this._thawSteam = [];
+    this._domLights = [];
+    this._frost = new CornerFrostLayer();
+    this._snowballs = new SnowballManager();
+    this._birds = new WinterBirdFlock();
+    this._chimneys = new ChimneyManager();
+    this._audio = new WinterAudioSynth();
+    this._parallax = new ParallaxBackgroundSnow();
+    this._webgl = new WebGLStormRenderer();
+    this._radial = null;
     this._rafId = null;
     this._idleHandle = null;
     this._usingIdleCallback = false;
     this._frameCounter = 0;
+    this._lastTickTime = 0;
+    this._fps = 60;
     this._lastScrollY = 0;
+    this._scrollImpulse = 0;
     this._mouseX = -9999;
     this._mouseY = -9999;
     this._densityWaveFactor = 1;
@@ -1223,24 +3604,49 @@ var SnowDriftElement = class extends BaseElement {
     this._currentMode = "normal";
     this._isDark = true;
     this._boundExternalToggles = /* @__PURE__ */ new Map();
+    this._boundExternalWheels = /* @__PURE__ */ new Map();
     this._themeObserver = null;
     this._connected = false;
     this._didPreseed = false;
+    this._didRestorePersist = false;
+    this._gyroActive = false;
     this._onScroll = this._handleScroll.bind(this);
     this._onPointerMove = this._handlePointerMove.bind(this);
+    this._onPointerDown = this._handlePointerDown.bind(this);
+    this._onPointerUp = this._handlePointerUp.bind(this);
     this._onResize = this._handleResize.bind(this);
     this._onVisibility = this._handleVisibility.bind(this);
+    this._onPageHide = this._handlePageHide.bind(this);
+    this._onDeviceOrientation = this._handleDeviceOrientation.bind(this);
+    this._onDeviceMotion = this._handleDeviceMotion.bind(this);
     this._tickBound = this._tick.bind(this);
     this._renderShadowDOM();
   }
   _renderShadowDOM() {
-    this._shadow.innerHTML = `<style>:host{display:contents}canvas{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:var(--snow-drift-z,9990);display:none}.sd-toggle{position:fixed;z-index:calc(var(--snow-drift-z,9990) + 1);display:none;align-items:center;gap:8px;min-height:38px;padding:7px 13px;border-radius:999px;border:1px solid rgba(148,163,184,.26);background:rgba(15,23,42,.82);color:#e2e8f0;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font:500 13px/1.2 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.01em;cursor:pointer;user-select:none;box-shadow:0 6px 20px rgba(2,6,23,.24);transition:transform .18s cubic-bezier(.23,1,.32,1),background-color .18s ease,border-color .18s ease,color .18s ease}.sd-toggle[data-visible=true]{display:inline-flex}.sd-toggle[data-pos=bottom-right]{right:18px;bottom:18px}.sd-toggle[data-pos=bottom-left]{left:18px;bottom:18px}.sd-toggle[data-pos=top-right]{right:18px;top:18px}.sd-toggle[data-pos=top-left]{left:18px;top:18px}.sd-toggle[data-light=true]{background:rgba(255,255,255,.88);color:#1e293b;border-color:rgba(100,116,139,.25);box-shadow:0 6px 20px rgba(15,23,42,.08)}.sd-toggle:hover{border-color:rgba(56,189,248,.55);color:#38bdf8}.sd-toggle[data-light=true]:hover{border-color:rgba(2,132,199,.45);color:#0284c7}.sd-toggle:active{transform:scale(.97)}.sd-toggle:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}.sd-toggle svg{width:16px;height:16px;flex-shrink:0;opacity:.78;transition:transform .22s cubic-bezier(.23,1,.32,1),opacity .2s ease}.sd-toggle[data-snow-active=true] svg{opacity:1;color:#38bdf8}.sd-toggle[data-light=true][data-snow-active=true] svg{color:#0284c7}.sd-toggle[data-snow-mode=blizzard] svg{animation:sd-spin 3.2s linear infinite}@keyframes sd-spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.sd-toggle[data-snow-mode=blizzard] svg{animation:none}}@media print{canvas,.sd-toggle{display:none!important}}</style><canvas part="canvas" aria-hidden="true"></canvas><button type="button" class="sd-toggle" part="toggle" aria-pressed="true">${SNOWFLAKE_SVG}<span class="sd-label" part="label">Snow: Normal</span></button>`;
+    this._shadow.innerHTML = `<style>:host{display:contents}canvas{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:var(--snow-drift-z,9990);display:none}${RADIAL_MENU_CSS}</style><canvas part="canvas" aria-hidden="true"></canvas><div class="sd-dock-wrap" part="dock"><button type="button" class="sd-toggle" part="toggle" aria-pressed="true">${SNOWFLAKE_SVG}<span class="sd-label" part="label">Snow: Normal</span></button><button type="button" class="sd-wheel-trigger" part="wheel-trigger" aria-label="Open 360-degree winter effects wheel" title="Open 360-degree Effects Wheel">${DIAL_ICON_SVG}</button></div>`;
     this._canvas = this._shadow.querySelector("canvas");
     this._ctx = this._canvas ? this._canvas.getContext("2d") : null;
+    this._dockWrap = this._shadow.querySelector(".sd-dock-wrap");
     this._builtinBtn = this._shadow.querySelector(".sd-toggle");
     this._builtinLabel = this._shadow.querySelector(".sd-label");
+    this._wheelBtn = this._shadow.querySelector(".sd-wheel-trigger");
+    this._parallax.mount(this._shadow);
+    this._webgl.mount(this._shadow, this._canvas);
+    this._radial = new RadialWheelController(this, this._shadow);
     if (this._builtinBtn) {
       this._builtinBtn.addEventListener("click", () => this.cycleMode());
+      this._builtinBtn.addEventListener("contextmenu", (e) => {
+        if ((this.getAttribute("controls") || "").trim().toLowerCase() !== "pill") {
+          e.preventDefault();
+          this.toggleMenu(this._dockWrap);
+        }
+      });
+    }
+    if (this._wheelBtn) {
+      this._wheelBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.toggleMenu(this._dockWrap);
+      });
     }
   }
   connectedCallback() {
@@ -1251,9 +3657,14 @@ var SnowDriftElement = class extends BaseElement {
     this._resolveInitialMode();
     this._updateThemeState();
     this._bindExternalToggles();
+    this._audio.setEnabled(this._audioEnabled);
+    this._syncGyroListeners();
     window.addEventListener("scroll", this._onScroll, { passive: true });
     window.addEventListener("pointermove", this._onPointerMove, { passive: true });
+    window.addEventListener("pointerdown", this._onPointerDown, { passive: true });
+    window.addEventListener("pointerup", this._onPointerUp, { passive: true });
     window.addEventListener("resize", this._onResize, { passive: true });
+    window.addEventListener("pagehide", this._onPageHide);
     document.addEventListener("visibilitychange", this._onVisibility);
     if (typeof MutationObserver !== "undefined") {
       this._themeObserver = new MutationObserver(() => this._updateThemeState());
@@ -1276,27 +3687,27 @@ var SnowDriftElement = class extends BaseElement {
       }).catch(() => {
       });
     }
-    if (typeof window.requestIdleCallback === "function") {
+    const bootEngine = () => {
+      this._idleHandle = null;
+      if (!this._connected) return;
+      this._handleResize();
+      this._restorePersistSnapshot();
+      this._syncModeState(true);
+      this._applyInitialPreseed();
+    };
+    if (this._persistEnabled) {
+      this._usingIdleCallback = false;
+      this._idleHandle = window.setTimeout(bootEngine, 0);
+    } else if (typeof window.requestIdleCallback === "function") {
       this._usingIdleCallback = true;
-      this._idleHandle = window.requestIdleCallback(() => {
-        this._idleHandle = null;
-        if (!this._connected) return;
-        this._handleResize();
-        this._syncModeState(true);
-        this._applyInitialPreseed();
-      });
+      this._idleHandle = window.requestIdleCallback(bootEngine);
     } else {
       this._usingIdleCallback = false;
-      this._idleHandle = window.setTimeout(() => {
-        this._idleHandle = null;
-        if (!this._connected) return;
-        this._handleResize();
-        this._syncModeState(true);
-        this._applyInitialPreseed();
-      }, 120);
+      this._idleHandle = window.setTimeout(bootEngine, 120);
     }
   }
   disconnectedCallback() {
+    this._savePersistSnapshot();
     this._connected = false;
     if (typeof window === "undefined") return;
     if (this._idleHandle !== null) {
@@ -1313,12 +3724,19 @@ var SnowDriftElement = class extends BaseElement {
     }
     window.removeEventListener("scroll", this._onScroll);
     window.removeEventListener("pointermove", this._onPointerMove);
+    window.removeEventListener("pointerdown", this._onPointerDown);
+    window.removeEventListener("pointerup", this._onPointerUp);
     window.removeEventListener("resize", this._onResize);
+    window.removeEventListener("pagehide", this._onPageHide);
     document.removeEventListener("visibilitychange", this._onVisibility);
+    this._syncGyroListeners();
     if (this._themeObserver) {
       this._themeObserver.disconnect();
       this._themeObserver = null;
     }
+    if (this._radial) this._radial.destroy();
+    this._audio.destroy();
+    this._clearCssVars();
     this._unbindExternalToggles();
   }
   attributeChangedCallback(name, oldVal, newVal) {
@@ -1374,8 +3792,37 @@ var SnowDriftElement = class extends BaseElement {
           this._santaGifts.length = 0;
         }
         break;
+      case "audio":
+        this._audio.setEnabled(this._audioEnabled);
+        break;
+      case "gyro":
+        this._syncGyroListeners();
+        break;
+      case "css-vars":
+        if (!this._cssVarsEnabled) this._clearCssVars();
+        else this.refresh();
+        break;
+      case "lights":
+      case "light-sources":
+      case "chimneys":
+        this.refresh();
+        break;
+      case "frost":
+        if (this._frostEnabled && this._w > 0) {
+          this._frost.rebuild(this._w, this._h, this._isDark);
+        }
+        break;
+      case "renderer":
+        if (this._w > 0) this._webgl.resize(this._w, this._h);
+        break;
+      case "parallax":
+        if (this._w > 0) this._parallax.resize(this._w, this._h);
+        break;
       default:
         break;
+    }
+    if (this._radial && this._radial.isOpen) {
+      this._radial.syncUI();
     }
   }
   // --- Public Properties & Methods ---
@@ -1390,8 +3837,25 @@ var SnowDriftElement = class extends BaseElement {
   get active() {
     return this._currentMode !== "off";
   }
+  get isDark() {
+    return this._isDark;
+  }
   get santaFlying() {
     return Boolean(this._santaFlight && !this._santaFlight.done);
+  }
+  openMenu(anchorEl) {
+    if (this._radial) this._radial.open(anchorEl);
+  }
+  closeMenu() {
+    if (this._radial) this._radial.close();
+  }
+  toggleMenu(anchorEl) {
+    if (this._radial) this._radial.toggle(anchorEl);
+  }
+  applyPreset(presetName) {
+    if (!this._radial) return;
+    if (!this._radial.overlay) this._radial.mount();
+    this._radial.applyPreset(presetName);
   }
   cycleMode() {
     const idx = MODES.indexOf(this._currentMode);
@@ -1404,8 +3868,21 @@ var SnowDriftElement = class extends BaseElement {
     this._chunks.length = 0;
     this._santaDust.length = 0;
     this._santaGifts.length = 0;
+    this._iceShards.length = 0;
+    this._iceDrips.length = 0;
+    this._thawSteam.length = 0;
+    this._snowballs.balls.length = 0;
     for (const el of this._trackedElements) {
-      if (el && el.__snowDriftStore) {
+      if (!el) continue;
+      el.__snowCrust = 0;
+      el.__snowCorniceL = 0;
+      el.__snowCorniceR = 0;
+      if (Array.isArray(el.__snowIcicles)) {
+        for (let i = 0; i < el.__snowIcicles.length; i++) {
+          el.__snowIcicles[i].len = 0;
+        }
+      }
+      if (el.__snowDriftStore) {
         const store = el.__snowDriftStore;
         for (const key of Object.keys(store)) {
           if (store[key] instanceof Float32Array) {
@@ -1414,6 +3891,7 @@ var SnowDriftElement = class extends BaseElement {
         }
       }
     }
+    this._clearCssVars();
   }
   /**
    * Pre-fills drifts across visible surfaces and floor (0..1 fraction of max height).
@@ -1642,6 +4120,7 @@ var SnowDriftElement = class extends BaseElement {
           left: r.left,
           right: r.right,
           top: r.top,
+          bottom: r.bottom,
           width: r.width,
           radius: shape === "circle" ? r.width * 0.5 : 0,
           maxH,
@@ -1649,12 +4128,46 @@ var SnowDriftElement = class extends BaseElement {
           baseProfile: null,
           minBin: padBins,
           maxBin,
-          cooldownUntil: el.__snowCooldown || 0
+          cooldownUntil: el.__snowCooldown || 0,
+          crust: el.__snowCrust || 0,
+          corniceL: el.__snowCorniceL || 0,
+          corniceR: el.__snowCorniceR || 0
         });
       }
     }
     list.sort((a, b) => a.top - b.top);
     this._visibleSurfaces = list;
+    if (this._lightsEnabled) {
+      this._domLights = collectDomLights(
+        this.getAttribute("light-sources"),
+        this._w,
+        this._h
+      );
+    } else if (this._domLights.length > 0) {
+      this._domLights = [];
+    }
+    this._chimneys.scan(
+      this._chimneysEnabled,
+      this._chimneysSelector,
+      list,
+      this._w,
+      this._h
+    );
+    if (this._cssVarsEnabled && typeof document !== "undefined") {
+      document.documentElement.style.setProperty(
+        "--snow-wind",
+        this._windCurrent.toFixed(3)
+      );
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        if (!s.el || s.shape === "text") continue;
+        const maxSnow = this._surfaceMaxSnow(s);
+        const load = Math.min(1, maxSnow / Math.max(1, s.maxH));
+        s.el.style.setProperty("--snow-load", load.toFixed(3));
+        s.el.style.setProperty("--snow-drift-px", `${Math.round(maxSnow)}px`);
+        s.el.__snowCssTagged = true;
+      }
+    }
   }
   // --- Internal Helpers ---
   get _floorEnabled() {
@@ -1687,6 +4200,94 @@ var SnowDriftElement = class extends BaseElement {
   }
   get _flakeStyle() {
     return normalizeFlakeStyle(this.getAttribute("flake-style"));
+  }
+  get _iciclesEnabled() {
+    return parseBoolAttr(this.getAttribute("icicles"), false);
+  }
+  get _thawMode() {
+    const raw = (this.getAttribute("thaw") || "off").trim().toLowerCase();
+    if (raw === "cursor") return "cursor";
+    if (raw === "ambient" || raw === "on" || raw === "true" || raw === "1") return "ambient";
+    return "off";
+  }
+  get _cornicesEnabled() {
+    return parseBoolAttr(this.getAttribute("cornices"), false);
+  }
+  get _crustEnabled() {
+    return parseBoolAttr(this.getAttribute("crust"), false);
+  }
+  get _frostEnabled() {
+    return parseBoolAttr(this.getAttribute("frost"), false);
+  }
+  get _auroraEnabled() {
+    return parseBoolAttr(this.getAttribute("aurora"), false);
+  }
+  get _lightsEnabled() {
+    if (this.hasAttribute("light-sources")) return true;
+    return parseBoolAttr(this.getAttribute("lights"), false);
+  }
+  get _almanacEnabled() {
+    return parseBoolAttr(this.getAttribute("almanac"), false);
+  }
+  get _scrollPhysicsEnabled() {
+    return parseBoolAttr(this.getAttribute("scroll-physics"), true);
+  }
+  get _snowballsEnabled() {
+    return parseBoolAttr(this.getAttribute("snowballs"), false);
+  }
+  get _gyroEnabled() {
+    return parseBoolAttr(this.getAttribute("gyro"), false);
+  }
+  get _hapticsEnabled() {
+    if (this.hasAttribute("haptics")) {
+      return parseBoolAttr(this.getAttribute("haptics"), false);
+    }
+    return this._gyroEnabled;
+  }
+  get _birdsEnabled() {
+    return parseBoolAttr(this.getAttribute("birds"), false);
+  }
+  get _chimneysEnabled() {
+    if (!this.hasAttribute("chimneys")) return false;
+    const raw = (this.getAttribute("chimneys") || "").trim().toLowerCase();
+    return raw !== "false" && raw !== "0" && raw !== "off" && raw !== "no";
+  }
+  get _chimneysSelector() {
+    const raw = (this.getAttribute("chimneys") || "").trim();
+    if (!raw || ["true", "1", "yes", "on", "false", "0", "off", "no"].includes(raw.toLowerCase())) {
+      return "";
+    }
+    return raw;
+  }
+  get _cssVarsEnabled() {
+    return parseBoolAttr(this.getAttribute("css-vars"), false);
+  }
+  get _persistEnabled() {
+    return parseBoolAttr(this.getAttribute("persist"), false);
+  }
+  get _audioEnabled() {
+    return parseBoolAttr(this.getAttribute("audio"), false);
+  }
+  get _parallaxEnabled() {
+    return parseBoolAttr(this.getAttribute("parallax"), false);
+  }
+  get _webglRequested() {
+    return (this.getAttribute("renderer") || "2d").trim().toLowerCase() === "webgl";
+  }
+  get _xrayEnabled() {
+    return parseBoolAttr(this.getAttribute("xray"), false) || parseBoolAttr(this.getAttribute("debug"), false);
+  }
+  _clearCssVars() {
+    if (typeof document !== "undefined") {
+      document.documentElement.style.removeProperty("--snow-wind");
+    }
+    for (const el of this._trackedElements) {
+      if (el && el.__snowCssTagged && el.style) {
+        el.style.removeProperty("--snow-load");
+        el.style.removeProperty("--snow-drift-px");
+        el.__snowCssTagged = false;
+      }
+    }
   }
   _reassignFlakeKinds() {
     const style = this._flakeStyle;
@@ -1870,12 +4471,20 @@ var SnowDriftElement = class extends BaseElement {
     this.style.setProperty("--snow-drift-z", String(Number.isFinite(z) ? z : 9990));
   }
   _syncControlsVisibility() {
-    if (!this._builtinBtn) return;
-    const hasControls = this.hasAttribute("controls") && parseBoolAttr(this.getAttribute("controls"), true);
+    if (!this._dockWrap) return;
+    const raw = this.getAttribute("controls");
+    const clean = raw !== null ? raw.trim().toLowerCase() : "false";
+    const hasControls = this.hasAttribute("controls") && clean !== "false" && clean !== "0" && clean !== "off" && clean !== "no";
     const posRaw = (this.getAttribute("controls-position") || "bottom-right").trim().toLowerCase();
     const pos = ["bottom-right", "bottom-left", "top-right", "top-left"].includes(posRaw) ? posRaw : "bottom-right";
-    this._builtinBtn.setAttribute("data-visible", String(hasControls));
-    this._builtinBtn.setAttribute("data-pos", pos);
+    this._dockWrap.setAttribute("data-visible", String(hasControls));
+    this._dockWrap.setAttribute("data-pos", pos);
+    if (this._wheelBtn) {
+      this._wheelBtn.setAttribute("data-hidden", String(clean === "pill"));
+    }
+    if (!hasControls && this._radial && this._radial.isOpen) {
+      this._radial.close();
+    }
   }
   _resolveInitialMode() {
     const respectRM = parseBoolAttr(this.getAttribute("respect-reduced-motion"), true);
@@ -1916,8 +4525,11 @@ var SnowDriftElement = class extends BaseElement {
     } else {
       this._isDark = this._detectPageDark();
     }
-    if (this._builtinBtn) {
-      this._builtinBtn.setAttribute("data-light", String(!this._isDark));
+    if (this._dockWrap) {
+      this._dockWrap.setAttribute("data-light", String(!this._isDark));
+    }
+    if (this._radial && this._radial.isOpen) {
+      this._radial.syncUI();
     }
     this._flakeAtlas = buildFlakeSpriteAtlas(this._isDark);
   }
@@ -1975,6 +4587,21 @@ var SnowDriftElement = class extends BaseElement {
       btn.addEventListener("keydown", onKeyDown);
       this._boundExternalToggles.set(btn, { onClick, onKeyDown });
     }
+    let wheelEls = [];
+    try {
+      wheelEls = document.querySelectorAll("[data-snow-drift-wheel]");
+    } catch (_) {
+    }
+    for (let w = 0; w < wheelEls.length; w++) {
+      const wBtn = wheelEls[w];
+      const onClick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleMenu(wBtn);
+      };
+      wBtn.addEventListener("click", onClick);
+      this._boundExternalWheels.set(wBtn, onClick);
+    }
   }
   _unbindExternalToggles() {
     for (const [btn, handlers] of this._boundExternalToggles.entries()) {
@@ -1982,6 +4609,10 @@ var SnowDriftElement = class extends BaseElement {
       btn.removeEventListener("keydown", handlers.onKeyDown);
     }
     this._boundExternalToggles.clear();
+    for (const [wBtn, onClick] of this._boundExternalWheels.entries()) {
+      wBtn.removeEventListener("click", onClick);
+    }
+    this._boundExternalWheels.clear();
   }
   _syncToggleAttributes() {
     const active = this.active;
@@ -2065,10 +4696,19 @@ var SnowDriftElement = class extends BaseElement {
         this._flakes[i].active = false;
       }
       this._santaFlight = null;
+      this._parallax.stepAndDraw(false, 0, 0, this._isDark);
+      this._webgl.stepAndDraw(false, "off", 0, -9999, -9999, this._isDark);
+      this._audio.setEnabled(false);
       this.clearDrifts();
       if (this._w > 0 && this._ctx) {
         this._ctx.clearRect(0, 0, this._w, this._h);
       }
+    }
+    if (this.active && this._audioEnabled) {
+      this._audio.setEnabled(true);
+    }
+    if (this._radial && this._radial.isOpen) {
+      this._radial.syncUI();
     }
   }
   _spawnFlakeCoords(f, initialSpread) {
@@ -2125,7 +4765,10 @@ var SnowDriftElement = class extends BaseElement {
   _desiredFlakeCount() {
     if (!this.active) return 0;
     const base = Math.min(115, Math.max(48, Math.floor(this._w / 13.5)));
-    const raw = Math.round(base * this._densityWaveFactor * this._densityMultiplier);
+    const webglScale = this._webglRequested && this._webgl.supported ? 0.58 : 1;
+    const raw = Math.round(
+      base * this._densityWaveFactor * this._densityMultiplier * webglScale
+    );
     const cap = this._w < 768 ? 200 : MAX_POOL;
     return Math.max(14, Math.min(cap, raw));
   }
@@ -2173,6 +4816,9 @@ var SnowDriftElement = class extends BaseElement {
     }
     surf.cooldownUntil = this._frameCounter + 95;
     if (surf.el) surf.el.__snowCooldown = surf.cooldownUntil;
+    const pan = (surf.left + surf.width * 0.5) / Math.max(1, this._w) * 2 - 1;
+    this._audio.playAvalanche(pan);
+    triggerMicroHaptic(this._hapticsEnabled, 16);
     this.dispatchEvent(
       new CustomEvent("snow-drift:avalanche", {
         bubbles: true,
@@ -2193,7 +4839,7 @@ var SnowDriftElement = class extends BaseElement {
       }
     }
   }
-  _drawSurfaceDrift(surf, isDark) {
+  _drawSurfaceDrift(surf, isDark, palette) {
     const arr = surf.bins;
     const startBin = surf.minBin;
     const endBin = surf.maxBin;
@@ -2215,13 +4861,8 @@ var SnowDriftElement = class extends BaseElement {
         if (by > maxBaseY) maxBaseY = by;
       }
       const grad = ctx.createLinearGradient(0, minBaseY - surf.maxH, 0, maxBaseY + 2);
-      if (isDark) {
-        grad.addColorStop(0, "rgba(242, 248, 255, 0.92)");
-        grad.addColorStop(1, "rgba(198, 216, 236, 0.96)");
-      } else {
-        grad.addColorStop(0, "rgba(218, 234, 250, 0.95)");
-        grad.addColorStop(1, "rgba(168, 198, 228, 0.97)");
-      }
+      grad.addColorStop(0, palette.top);
+      grad.addColorStop(1, palette.bot);
       ctx.beginPath();
       const firstX = surf.left + runStart * BIN_PX;
       const firstBaseY = baseSurfaceY(surf, runStart, BIN_PX);
@@ -2252,8 +4893,11 @@ var SnowDriftElement = class extends BaseElement {
         ctx.stroke();
       }
     }
+    if (this._cornicesEnabled || this._crustEnabled) {
+      drawCornicesAndCrust(ctx, surf, isDark);
+    }
   }
-  _drawBottomDrift(maxH, isDark) {
+  _drawBottomDrift(maxH, isDark, palette) {
     if (!this._floorEnabled) return;
     const endBin = this._bottomBins.length - 1;
     if (endBin <= 1) return;
@@ -2269,14 +4913,9 @@ var SnowDriftElement = class extends BaseElement {
       0,
       this._h
     );
-    if (isDark) {
-      grad.addColorStop(0, "rgba(244, 249, 255, 0.92)");
-      grad.addColorStop(0.4, "rgba(218, 232, 246, 0.95)");
-      grad.addColorStop(1, "rgba(188, 210, 234, 0.97)");
-    } else {
-      grad.addColorStop(0, "rgba(218, 234, 250, 0.94)");
-      grad.addColorStop(1, "rgba(170, 200, 230, 0.97)");
-    }
+    grad.addColorStop(0, palette.top);
+    grad.addColorStop(0.45, palette.mid);
+    grad.addColorStop(1, palette.bot);
     ctx.beginPath();
     ctx.moveTo(0, this._h);
     ctx.lineTo(0, this._h - this._bottomBins[0]);
@@ -2297,7 +4936,11 @@ var SnowDriftElement = class extends BaseElement {
       ctx.lineWidth = 0.9;
       ctx.stroke();
     }
-    for (const btn of this._boundExternalToggles.keys()) {
+    const protectedBtns = [
+      ...this._boundExternalToggles.keys(),
+      ...this._boundExternalWheels.keys()
+    ];
+    for (const btn of protectedBtns) {
       if (!btn || btn.offsetParent === null) continue;
       const tr = btn.getBoundingClientRect();
       if (tr.width < 16 || tr.height < 16) continue;
@@ -2325,6 +4968,8 @@ var SnowDriftElement = class extends BaseElement {
     const g = this._santaGifts[idx];
     if (!g) return;
     this._santaGifts.splice(idx, 1);
+    this._audio.playChime(g.x / Math.max(1, this._w) * 2 - 1, false);
+    triggerMicroHaptic(this._hapticsEnabled, 12);
     for (let s = 0; s < 14 && this._santaDust.length < 300; s++) {
       const ang = s / 14 * Math.PI * 2 + Math.random() * 0.3;
       const spd = 1.1 + Math.random() * 2.4;
@@ -2476,11 +5121,18 @@ var SnowDriftElement = class extends BaseElement {
       });
     }
   }
-  _tick() {
+  _tick(nowMs) {
     if (!this.active || document.hidden || !this._connected) {
       this._rafId = null;
       return;
     }
+    if (typeof nowMs === "number" && this._lastTickTime > 0) {
+      const dt = nowMs - this._lastTickTime;
+      if (dt > 2 && dt < 250) {
+        this._fps += (1e3 / dt - this._fps) * 0.12;
+      }
+    }
+    this._lastTickTime = typeof nowMs === "number" ? nowMs : 0;
     this._frameCounter++;
     if (this._frameCounter % 12 === 0) {
       this.refresh();
@@ -2489,12 +5141,66 @@ var SnowDriftElement = class extends BaseElement {
     if (this._frameCounter % 15 === 0) {
       this._checkAvalanches();
     }
+    const scrollKick = this._scrollImpulse;
+    this._scrollImpulse *= 0.85;
+    if (Math.abs(this._scrollImpulse) < 0.04) this._scrollImpulse = 0;
+    const isDark = this._isDark;
+    const maxBottomH = this._maxBottomHeight();
+    const thawMode = this._thawMode;
+    const iciclesOn = this._iciclesEnabled;
+    const chimneysOn = this._chimneysEnabled;
+    this._parallax.stepAndDraw(
+      this._parallaxEnabled,
+      this._windCurrent,
+      scrollKick,
+      isDark
+    );
+    const webglActive = this._webgl.stepAndDraw(
+      this._webglRequested,
+      this._currentMode,
+      this._windCurrent,
+      this._mouseX,
+      this._mouseY,
+      isDark
+    );
+    if (this._cornicesEnabled || this._crustEnabled) {
+      stepSurfaceCornicesAndCrust(
+        this._visibleSurfaces,
+        this._windCurrent,
+        this._cornicesEnabled,
+        this._crustEnabled,
+        thawMode,
+        this._chunks,
+        MAX_CHUNKS
+      );
+    }
+    if (iciclesOn || thawMode !== "off" || this._iceShards.length > 0 || this._iceDrips.length > 0 || this._thawSteam.length > 0) {
+      stepIceAndThaw({
+        surfaces: this._visibleSurfaces,
+        bottomBins: this._bottomBins,
+        maxBottomH,
+        viewportW: this._w,
+        viewportH: this._h,
+        iciclesOn,
+        thawMode,
+        mouseX: this._mouseX,
+        mouseY: this._mouseY,
+        shards: this._iceShards,
+        drips: this._iceDrips,
+        steam: this._thawSteam,
+        onSnapSound: (normX) => {
+          this._audio.playChime(normX * 2 - 1, true);
+          triggerMicroHaptic(this._hapticsEnabled, 8);
+        }
+      });
+    }
     if (!this._santaFlight && this._santaMode !== "off" && this._frameCounter >= this._nextSantaFrame) {
       this.flySanta();
     }
     if (this._santaFlight) {
+      const sf = this._santaFlight;
       const stillFlying = stepSantaFlight(
-        this._santaFlight,
+        sf,
         this._santaDust,
         280,
         Math.random,
@@ -2504,19 +5210,37 @@ var SnowDriftElement = class extends BaseElement {
       if (!stillFlying) {
         this._santaFlight = null;
         this._scheduleNextSanta(false);
-      } else if (this._avalanchesEnabled && (this._santaFlight.speedMult >= 5 || this._frameCounter % 8 === 0)) {
-        const sf = this._santaFlight;
-        const segMinX = Math.min(sf.prevX ?? sf.x, sf.x) - 36;
-        const segMaxX = Math.max(sf.prevX ?? sf.x, sf.x) + 36;
-        const reachY = (sf.speedMult >= 10 ? 105 : 56) * sf.scale;
-        for (let s = 0; s < this._visibleSurfaces.length; s++) {
-          const surf = this._visibleSurfaces[s];
-          if (this._frameCounter < surf.cooldownUntil) continue;
-          if (segMaxX >= surf.left && segMinX <= surf.right && sf.y >= surf.top - reachY && sf.y <= surf.top + 18) {
-            const thresh = sf.speedMult >= 10 ? 0.35 : 0.58;
-            if (this._surfaceMaxSnow(surf) > surf.maxH * thresh) {
-              const mid = Math.round((surf.minBin + surf.maxBin) * 0.5);
-              this._runAvalancheOnSurface(surf, mid);
+      } else {
+        if (chimneysOn && this._chimneys.chimneys.length > 0 && normalizeGiftMode(this.getAttribute("santa-gifts") ?? "normal") !== "off") {
+          if (!sf._chimneyDrops) sf._chimneyDrops = /* @__PURE__ */ new Set();
+          const sackX = sf.x - sf.dir * 22 * sf.scale;
+          const hitTol = Math.max(10, Math.abs(sf.vx) * 0.85);
+          for (let ci = 0; ci < this._chimneys.chimneys.length; ci++) {
+            const ch = this._chimneys.chimneys[ci];
+            const key = ch.el || ci;
+            if (!sf._chimneyDrops.has(key) && Math.abs(sackX - ch.x) <= hitTol) {
+              sf._chimneyDrops.add(key);
+              if (this._santaGifts.length < 32) {
+                this._santaGifts.push(
+                  createGiftObject(ch.x, Math.max(14, sf.y), 0, 1.6, sf.scale)
+                );
+              }
+            }
+          }
+        }
+        if (this._avalanchesEnabled && (sf.speedMult >= 5 || this._frameCounter % 8 === 0)) {
+          const segMinX = Math.min(sf.prevX ?? sf.x, sf.x) - 36;
+          const segMaxX = Math.max(sf.prevX ?? sf.x, sf.x) + 36;
+          const reachY = (sf.speedMult >= 10 ? 105 : 56) * sf.scale;
+          for (let s = 0; s < this._visibleSurfaces.length; s++) {
+            const surf = this._visibleSurfaces[s];
+            if (this._frameCounter < surf.cooldownUntil) continue;
+            if (segMaxX >= surf.left && segMinX <= surf.right && sf.y >= surf.top - reachY && sf.y <= surf.top + 18) {
+              const thresh = sf.speedMult >= 10 ? 0.35 : 0.58;
+              if (this._surfaceMaxSnow(surf) > surf.maxH * thresh) {
+                const mid = Math.round((surf.minBin + surf.maxBin) * 0.5);
+                this._runAvalancheOnSurface(surf, mid);
+              }
             }
           }
         }
@@ -2525,9 +5249,39 @@ var SnowDriftElement = class extends BaseElement {
     if (this._santaDust.length > 0) {
       stepSantaDust(this._santaDust, this._windCurrent);
     }
-    const maxBottomH = this._maxBottomHeight();
     if (this._santaGifts.length > 0) {
       this._stepGifts(maxBottomH);
+    }
+    this._birds.step(
+      this._birdsEnabled,
+      this._visibleSurfaces,
+      this._w,
+      this._h,
+      this._mouseX,
+      this._mouseY,
+      this._santaFlight
+    );
+    if (chimneysOn || this._chimneys.smoke.length > 0) {
+      this._chimneys.step(chimneysOn, this._windCurrent, this._frameCounter);
+    }
+    if (this._snowballs.packing || this._snowballs.balls.length > 0) {
+      this._snowballs.step({
+        surfaces: this._visibleSurfaces,
+        bottomBins: this._bottomBins,
+        maxBottomH,
+        viewportW: this._w,
+        viewportH: this._h,
+        windCurrent: this._windCurrent,
+        chunks: this._chunks,
+        shards: this._iceShards,
+        onSplatter: (bx) => {
+          this._audio.playCrunch(bx / Math.max(1, this._w) * 2 - 1, 1.3);
+          triggerMicroHaptic(this._hapticsEnabled, 12);
+        }
+      });
+    }
+    if (this._audioEnabled) {
+      this._audio.stepAmbient(this._windCurrent, this._santaFlight, this._w);
     }
     if (this._frameCounter % 2 === 0 && this._floorEnabled && this._bottomBins.length > 2) {
       for (let rp = 0; rp < 3; rp++) {
@@ -2560,12 +5314,21 @@ var SnowDriftElement = class extends BaseElement {
         }
       }
     }
-    const isDark = this._isDark;
     const ctx = this._ctx;
     ctx.clearRect(0, 0, this._w, this._h);
     const interactive = this._interactiveEnabled;
     const floorOn = this._floorEnabled;
     const sfActive = this._santaFlight;
+    const palette = computeAlmanacPalette(isDark, this._almanacEnabled);
+    if (this._auroraEnabled) {
+      drawAuroraAndDiamondDust(ctx, this._w, this._h, this._frameCounter, isDark);
+    }
+    if (chimneysOn || this._chimneys.smoke.length > 0) {
+      this._chimneys.draw(ctx, chimneysOn, isDark);
+    }
+    if (this._lightsEnabled && (this._domLights.length > 0 || sfActive)) {
+      drawVolumetricLights(ctx, this._domLights, sfActive, isDark);
+    }
     if (this._santaDust.length > 0) {
       drawSantaDust(ctx, this._santaDust, isDark);
     }
@@ -2576,8 +5339,8 @@ var SnowDriftElement = class extends BaseElement {
       const f = this._flakes[i];
       if (!f.active) continue;
       f.phase += 0.014 * cfg.speedMult;
-      f.y += f.vy * cfg.speedMult;
-      f.x += f.vx + this._windCurrent * f.windSens + Math.sin(f.phase) * 0.35;
+      f.y += f.vy * cfg.speedMult - scrollKick * (f.fg ? 0.42 : 0.24);
+      f.x += f.vx + this._windCurrent * f.windSens + Math.sin(f.phase) * 0.35 + (scrollKick !== 0 ? Math.sin(f.phase * 2.2) * Math.abs(scrollKick) * 0.07 : 0);
       if (sfActive) {
         const relX = (f.x - sfActive.x) * sfActive.dir;
         const relY = f.y - sfActive.y;
@@ -2731,24 +5494,73 @@ var SnowDriftElement = class extends BaseElement {
     for (let d = 0; d < this._visibleSurfaces.length; d++) {
       const vs = this._visibleSurfaces[d];
       if (vs.top > -32 && vs.top < this._h + 20) {
-        this._drawSurfaceDrift(vs, isDark);
+        this._drawSurfaceDrift(vs, isDark, palette);
       }
     }
-    this._drawBottomDrift(maxBottomH, isDark);
+    this._drawBottomDrift(maxBottomH, isDark, palette);
+    if (iciclesOn || this._iceShards.length > 0 || this._iceDrips.length > 0 || this._thawSteam.length > 0) {
+      drawIceAndSteam(
+        ctx,
+        this._visibleSurfaces,
+        this._iceShards,
+        this._iceDrips,
+        this._thawSteam,
+        iciclesOn,
+        isDark
+      );
+    }
+    if (this._birds.birds.length > 0) {
+      this._birds.draw(ctx);
+    }
     if (this._santaGifts.length > 0) {
       drawSantaGifts(ctx, this._santaGifts, isDark);
+    }
+    if (this._snowballs.packing || this._snowballs.balls.length > 0) {
+      this._snowballs.draw(ctx, isDark);
+    }
+    this._frost.stepAndDraw(
+      ctx,
+      this._w,
+      this._h,
+      this._frostEnabled,
+      isDark,
+      thawMode !== "off"
+    );
+    if (this._xrayEnabled) {
+      drawPhysicsXRay(ctx, {
+        surfaces: this._visibleSurfaces,
+        bottomBins: this._bottomBins,
+        maxBottomH,
+        w: this._w,
+        h: this._h,
+        fps: this._fps,
+        activeFlakes: activeNow + (webglActive ? this._webgl.count : 0),
+        webglActive,
+        windCurrent: this._windCurrent,
+        mode: this._currentMode,
+        flakeStyle: this._flakeStyle
+      });
     }
     this._rafId = requestAnimationFrame(this._tickBound);
   }
   _handleScroll() {
-    if (!this.active || this._visibleSurfaces.length === 0) return;
+    if (!this.active) return;
     const curY = window.pageYOffset || document.documentElement.scrollTop || 0;
     const dy = curY - this._lastScrollY;
     this._lastScrollY = curY;
     if (dy !== 0) {
+      if (this._scrollPhysicsEnabled) {
+        this._scrollImpulse = Math.max(-18, Math.min(18, this._scrollImpulse + dy * 0.32));
+      }
       for (let i = 0; i < this._visibleSurfaces.length; i++) {
-        if (!this._visibleSurfaces[i].isSticky) {
-          this._visibleSurfaces[i].top -= dy;
+        const surf = this._visibleSurfaces[i];
+        if (!surf.isSticky) {
+          surf.top -= dy;
+          if (surf.bottom !== void 0) surf.bottom -= dy;
+          if (this._scrollPhysicsEnabled && this._avalanchesEnabled && Math.abs(dy) > 34 && this._frameCounter >= surf.cooldownUntil && this._surfaceMaxSnow(surf) > surf.maxH * 0.72) {
+            const mid = Math.round((surf.minBin + surf.maxBin) * 0.5);
+            this._runAvalancheOnSurface(surf, mid);
+          }
         }
       }
       for (let g = 0; g < this._santaGifts.length; g++) {
@@ -2759,11 +5571,50 @@ var SnowDriftElement = class extends BaseElement {
       }
     }
   }
+  _handlePointerDown(e) {
+    this._mouseX = e.clientX;
+    this._mouseY = e.clientY;
+    if (this._audioEnabled) this._audio.unlock();
+    if (this._gyroEnabled && typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      DeviceOrientationEvent.requestPermission().catch(() => {
+      });
+    }
+    if (!this.active || !this._snowballsEnabled) return;
+    if (e.button !== void 0 && e.button !== 0) return;
+    if (e.target === this) return;
+    const packed = this._snowballs.tryStartPack(
+      e.clientX,
+      e.clientY,
+      e.target,
+      Boolean(e.altKey),
+      this._visibleSurfaces,
+      this._bottomBins,
+      this._h
+    );
+    if (packed) {
+      this._audio.playCrunch(e.clientX / Math.max(1, this._w) * 2 - 1, 1.1);
+      triggerMicroHaptic(this._hapticsEnabled, 10);
+    }
+  }
+  _handlePointerUp() {
+    if (!this._snowballs.packing) return;
+    const thrown = this._snowballs.releasePack();
+    if (thrown) {
+      this._audio.playCrunch(thrown.x / Math.max(1, this._w) * 2 - 1, 0.85);
+    }
+  }
   _handlePointerMove(e) {
     const prevX = this._mouseX;
     this._mouseX = e.clientX;
     this._mouseY = e.clientY;
-    if (!this.active || !this._interactiveEnabled) return;
+    if (!this.active) return;
+    if (this._snowballs.packing) {
+      this._snowballs.movePack(e.clientX, e.clientY);
+    }
+    if (this._frostEnabled) {
+      this._frost.wipeAt(e.clientX, e.clientY, this._w, this._h);
+    }
+    if (!this._interactiveEnabled) return;
     const vxHint = prevX > -9e3 ? Math.max(-4, Math.min(4, (e.clientX - prevX) * 0.18)) : 0;
     for (let g = this._santaGifts.length - 1; g >= 0; g--) {
       const gift = this._santaGifts[g];
@@ -2795,6 +5646,8 @@ var SnowDriftElement = class extends BaseElement {
         }
       }
       if (brushedFloor > 6 && this._chunks.length < MAX_CHUNKS) {
+        this._audio.playCrunch(this._mouseX / Math.max(1, this._w) * 2 - 1, 0.7);
+        triggerMicroHaptic(this._hapticsEnabled, 6);
         this._chunks.push({
           x: this._mouseX + (-4 + Math.random() * 8),
           y: Math.min(this._h - 8, this._mouseY + 4),
@@ -2823,6 +5676,8 @@ var SnowDriftElement = class extends BaseElement {
         }
       }
       if (brushed > 5 && this._chunks.length < MAX_CHUNKS) {
+        this._audio.playCrunch(this._mouseX / Math.max(1, this._w) * 2 - 1, 0.7);
+        triggerMicroHaptic(this._hapticsEnabled, 6);
         this._chunks.push({
           x: this._mouseX + (-3 + Math.random() * 6),
           y: this._mouseY - 2,
@@ -2845,15 +5700,107 @@ var SnowDriftElement = class extends BaseElement {
     this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this._bottomBins = ensureBinsArray(this._bottomBins, this._w, BIN_PX);
     this._ensurePool(true);
+    if (this._parallaxEnabled) this._parallax.resize(this._w, this._h);
+    if (this._webglRequested) this._webgl.resize(this._w, this._h);
+    if (this._frostEnabled) this._frost.rebuild(this._w, this._h, this._isDark);
     this.refresh();
   }
   _handleVisibility() {
-    if (document.hidden && this._rafId !== null) {
-      cancelAnimationFrame(this._rafId);
-      this._rafId = null;
+    if (document.hidden) {
+      this._savePersistSnapshot();
+      if (this._rafId !== null) {
+        cancelAnimationFrame(this._rafId);
+        this._rafId = null;
+      }
     } else if (!document.hidden && this.active && this._rafId === null) {
       this.refresh();
       this._rafId = requestAnimationFrame(this._tickBound);
+    }
+  }
+  _handlePageHide() {
+    this._savePersistSnapshot();
+  }
+  _savePersistSnapshot() {
+    if (!this._persistEnabled || typeof sessionStorage === "undefined") return;
+    try {
+      const activeFlakes = [];
+      for (let i = 0; i < this._flakes.length && activeFlakes.length < 64; i++) {
+        const f = this._flakes[i];
+        if (f.active) {
+          activeFlakes.push([
+            Math.round(f.x),
+            Math.round(f.y),
+            Math.round(f.r * 10) / 10
+          ]);
+        }
+      }
+      const payload = {
+        ts: Date.now(),
+        w: this._w,
+        mode: this._currentMode,
+        bins: Array.from(this._bottomBins, (v) => Math.round(v * 10) / 10),
+        flakes: activeFlakes
+      };
+      sessionStorage.setItem(PERSIST_SESSION_KEY, JSON.stringify(payload));
+    } catch (_) {
+    }
+  }
+  _restorePersistSnapshot() {
+    if (!this._persistEnabled || this._didRestorePersist || typeof sessionStorage === "undefined") {
+      return;
+    }
+    this._didRestorePersist = true;
+    try {
+      const raw = sessionStorage.getItem(PERSIST_SESSION_KEY);
+      if (!raw) return;
+      const snap = JSON.parse(raw);
+      if (!snap || Date.now() - (snap.ts || 0) > 18e4) return;
+      if (Array.isArray(snap.bins) && snap.bins.length > 1 && this._bottomBins.length > 1) {
+        const ratio = snap.bins.length / this._bottomBins.length;
+        for (let i = 0; i < this._bottomBins.length; i++) {
+          const srcIdx = Math.min(snap.bins.length - 1, Math.floor(i * ratio));
+          this._bottomBins[i] = Number(snap.bins[srcIdx]) || 0;
+        }
+        this._enforceFloorCeiling();
+      }
+      if (Array.isArray(snap.flakes)) {
+        for (let i = 0; i < snap.flakes.length && i < this._flakes.length; i++) {
+          const item = snap.flakes[i];
+          if (Array.isArray(item) && item.length >= 2) {
+            this._flakes[i].active = true;
+            this._flakes[i].x = Number(item[0]) || 0;
+            this._flakes[i].y = Number(item[1]) || 0;
+          }
+        }
+      }
+    } catch (_) {
+    }
+  }
+  _syncGyroListeners() {
+    if (typeof window === "undefined") return;
+    const want = this._connected && this._gyroEnabled;
+    if (want && !this._gyroActive) {
+      window.addEventListener("deviceorientation", this._onDeviceOrientation, { passive: true });
+      window.addEventListener("devicemotion", this._onDeviceMotion, { passive: true });
+      this._gyroActive = true;
+    } else if (!want && this._gyroActive) {
+      window.removeEventListener("deviceorientation", this._onDeviceOrientation);
+      window.removeEventListener("devicemotion", this._onDeviceMotion);
+      this._gyroActive = false;
+    }
+  }
+  _handleDeviceOrientation(e) {
+    if (!this.active || !this._gyroEnabled || typeof e.gamma !== "number") return;
+    const clamped = Math.max(-45, Math.min(45, e.gamma));
+    this._windTarget = clamped / 16 * this._windMultiplier;
+  }
+  _handleDeviceMotion(e) {
+    if (!this.active || !this._gyroEnabled || !e.accelerationIncludingGravity) return;
+    const acc = e.accelerationIncludingGravity;
+    const mag = Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0);
+    if (mag > 23.5) {
+      const n = this.triggerAvalanche("all");
+      if (n > 0) triggerMicroHaptic(this._hapticsEnabled, 18);
     }
   }
 };

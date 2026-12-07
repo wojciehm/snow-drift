@@ -296,6 +296,14 @@
       border-radius: 14px;
       padding: 18px 22px;
       box-shadow: var(--shadow);
+      transform: translateY(calc(var(--snow-load, 0) * 3.5px));
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .dock-btn-accent {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
     }
 
     .card-upper-left {
@@ -415,7 +423,7 @@
     <header class="topbar">
       <div class="brand-tag">
         <span class="brand-dot" aria-hidden="true"></span>
-        <span>&lt;snow-drift&gt; v1.2.1 · Zero-Dependency Web Component · MIT</span>
+        <span>&lt;snow-drift&gt; v2.0.0 · 360° Winter Sandbox · Zero-Dependency MIT</span>
       </div>
       <nav class="topbar-links" aria-label="Project links">
         <a class="pill-link snow-surface" href="./llms.txt">llms.txt</a>
@@ -425,14 +433,14 @@
     </header>
 
     <section class="hero-stage">
-      <div class="avatar-specimen snow-surface" title="border-radius: 50% circular arc specimen">
+      <div class="avatar-specimen snow-surface" data-snow-light title="border-radius: 50% circular arc + warm lantern glow">
         <span>W</span>
       </div>
       <div class="hero-copy">
         <h1 class="hero-headline">snow-drift physics for real DOM surfaces</h1>
         <p>
-          Move your pointer across any snowbank to brush it into the air, switch to Blizzard,
-          or trigger a slab avalanche from the upper cards onto the ledges below.
+          Open the 360° Effects Wheel to toggle icicles, wind cornices, Northern Lights,
+          warm thaw steam, winter birds, smoking chimneys, WebGL2 blizzards, or pack and throw snowballs from any drift.
         </p>
       </div>
     </section>
@@ -479,6 +487,35 @@
         </button>
         <button type="button" class="dock-btn" id="btn-clear">Clear Drifts</button>
         <button type="button" class="dock-btn" id="btn-theme">Light Theme</button>
+      </div>
+    </section>
+
+    <section class="santa-bar snow-surface" aria-label="360-degree Winter Sandbox &amp; Presets">
+      <div class="santa-controls">
+        <button type="button" class="dock-btn dock-btn-accent" data-snow-drift-wheel>
+          ◎ 360° Effects Wheel
+        </button>
+        <button type="button" class="dock-btn" data-preset-run="wonderland">
+          Wonderland ✨
+        </button>
+        <button type="button" class="dock-btn" data-preset-run="arctic">
+          Arctic WebGL2
+        </button>
+        <button type="button" class="dock-btn" data-preset-run="cozy">
+          Cozy Blog
+        </button>
+        <button type="button" class="dock-btn" id="btn-snowballs" aria-pressed="true">
+          Snowballs
+        </button>
+        <button type="button" class="dock-btn" id="btn-thaw" aria-pressed="false">
+          Warm Cursor Thaw
+        </button>
+        <button type="button" class="dock-btn" id="btn-audio" aria-pressed="false">
+          Web Audio Synth
+        </button>
+        <button type="button" class="dock-btn" id="btn-xray" aria-pressed="false">
+          Physics X-Ray HUD
+        </button>
       </div>
     </section>
 
@@ -560,22 +597,21 @@
         </p>
       </article>
 
-      <article class="specimen-card card-upper-right snow-surface">
-        <div class="specimen-meta">02 · GLYPH-CONTOUR TYPOGRAPHY</div>
+      <article class="specimen-card card-upper-right snow-surface" data-snow-chimney>
+        <div class="specimen-meta">02 · GLYPH-CONTOUR &amp; SMOKING CHIMNEY</div>
         <h2>Headline ink-line scanning</h2>
         <p>
-          Point <code>text-surfaces</code> at any heading and snow settles directly along
-          word contours, resting higher on tall ascenders than lowercase x-height.
+          Point <code>text-surfaces</code> at any heading for glyph snowbanks, and tag
+          <code>data-snow-chimney</code> so Santa drops targeted gifts straight toward your card.
         </p>
       </article>
 
       <article class="specimen-card card-lower-wide snow-surface">
-        <div class="specimen-meta">03 · CHAIN-REACTION AVALANCHES</div>
-        <h2>Wind-sheared snow slabs</h2>
+        <div class="specimen-meta">03 · ICICLES, CORNICES &amp; SNOWBALLS</div>
+        <h2>Wind-sheared slabs &amp; dripping ice</h2>
         <p>
-          Notice how this card sits offset beneath the two upper cards. When an upper drift
-          exceeds its slope capacity or catches a strong wind gust, sheared chunks tumble down
-          and accumulate right here on the lower ledge.
+          Icicles grow and drip beneath card edges (sweep your cursor under a card to snap them),
+          leeward cornices overhang in strong gusts, and dragging on any snowbank packs a throwable snowball.
         </p>
       </article>
 
@@ -621,6 +657,14 @@
     bury="blizzard"
     max-floor-height="50vh"
     preseed="0.62"
+    icicles="true"
+    cornices="true"
+    crust="true"
+    birds="true"
+    chimneys="true"
+    snowballs="true"
+    almanac="true"
+    css-vars="true"
     santa="on"
     santa-interval="12"
     santa-reindeer="4"
@@ -630,10 +674,10 @@
     santa-message="Ho ho ho!"
     storage-key="none"
     respect-reduced-motion="false"
-    controls
+    controls="radial"
   ></snow-drift>
 
-  <script src="./snow-drift.min.js?v=63d76734"></script>
+  <script src="./snow-drift.min.js?v=c2588ec4"></script>
   <script>
     (function () {
       const snow = document.getElementById("demo-snow");
@@ -732,20 +776,41 @@
           `  <span class="tok-attr">surfaces</span>=<span class="tok-str">"article, .card, .avatar"</span>`,
           `  <span class="tok-attr">text-surfaces</span>=<span class="tok-str">"h1"</span>`,
           `  <span class="tok-attr">mode</span>=<span class="tok-str">"${escHtml(snow.mode)}"</span>`,
-          `  <span class="tok-attr">flake-style</span>=<span class="tok-str">"${escHtml(selFlakeStyle.value)}"</span>`,
-          `  <span class="tok-attr">bury</span>=<span class="tok-str">"${escHtml(selBury.value)}"</span>`,
-          `  <span class="tok-attr">max-floor-height</span>=<span class="tok-str">"${escHtml(selMaxFloor.value)}"</span>`,
-          `  <span class="tok-attr">santa</span>`,
-          `  <span class="tok-attr">santa-interval</span>=<span class="tok-str">"${escHtml(selSantaInterval.value)}"</span>`,
-          `  <span class="tok-attr">santa-reindeer</span>=<span class="tok-str">"${escHtml(selReindeer.value)}"</span>`,
-          `  <span class="tok-attr">santa-elves</span>=<span class="tok-str">"${escHtml(selElves.value)}"</span>`,
-          `  <span class="tok-attr">santa-speed</span>=<span class="tok-str">"${escHtml(selSantaSpeed.value)}"</span>`,
-          `  <span class="tok-attr">santa-gifts</span>=<span class="tok-str">"${escHtml(selSantaGifts.value)}"</span>`,
+          `  <span class="tok-attr">flake-style</span>=<span class="tok-str">"${escHtml(snow.getAttribute("flake-style") || "mixed")}"</span>`,
+          `  <span class="tok-attr">bury</span>=<span class="tok-str">"${escHtml(snow.getAttribute("bury") || "blizzard")}"</span>`,
+          `  <span class="tok-attr">max-floor-height</span>=<span class="tok-str">"${escHtml(snow.getAttribute("max-floor-height") || "50vh")}"</span>`,
         ];
-        if (inpSantaMsg.value.trim()) {
-          lines.push(`  <span class="tok-attr">santa-message</span>=<span class="tok-str">"${escHtml(inpSantaMsg.value.trim())}"</span>`);
+        const boolFeatures = [
+          "icicles", "cornices", "crust", "frost", "aurora", "lights",
+          "almanac", "birds", "chimneys", "snowballs", "css-vars",
+          "parallax", "persist", "audio", "gyro", "xray",
+        ];
+        for (const bf of boolFeatures) {
+          const val = snow.getAttribute(bf);
+          if (val !== null && val !== "false" && val !== "off" && val !== "0") {
+            lines.push(`  <span class="tok-attr">${bf}</span>`);
+          }
         }
-        lines.push(`  <span class="tok-attr">controls</span>`);
+        const thaw = snow.getAttribute("thaw");
+        if (thaw && thaw !== "off") {
+          lines.push(`  <span class="tok-attr">thaw</span>=<span class="tok-str">"${escHtml(thaw)}"</span>`);
+        }
+        const rend = snow.getAttribute("renderer");
+        if (rend === "webgl") {
+          lines.push(`  <span class="tok-attr">renderer</span>=<span class="tok-str">"webgl"</span>`);
+        }
+        if (snow.getAttribute("santa") !== "off") {
+          lines.push(`  <span class="tok-attr">santa</span>`);
+          lines.push(`  <span class="tok-attr">santa-interval</span>=<span class="tok-str">"${escHtml(selSantaInterval.value)}"</span>`);
+          lines.push(`  <span class="tok-attr">santa-reindeer</span>=<span class="tok-str">"${escHtml(selReindeer.value)}"</span>`);
+          lines.push(`  <span class="tok-attr">santa-elves</span>=<span class="tok-str">"${escHtml(selElves.value)}"</span>`);
+          lines.push(`  <span class="tok-attr">santa-speed</span>=<span class="tok-str">"${escHtml(snow.getAttribute("santa-speed") || selSantaSpeed.value)}"</span>`);
+          lines.push(`  <span class="tok-attr">santa-gifts</span>=<span class="tok-str">"${escHtml(snow.getAttribute("santa-gifts") || selSantaGifts.value)}"</span>`);
+          if (inpSantaMsg.value.trim()) {
+            lines.push(`  <span class="tok-attr">santa-message</span>=<span class="tok-str">"${escHtml(inpSantaMsg.value.trim())}"</span>`);
+          }
+        }
+        lines.push(`  <span class="tok-attr">controls</span>=<span class="tok-str">"radial"</span>`);
         lines.push(`<span class="tok-tag">&gt;&lt;/snow-drift&gt;</span>`);
         snippetEl.innerHTML = lines.join("\n");
       }
@@ -806,13 +871,74 @@
         syncButtons(snow.mode);
       });
 
-      snow.addEventListener("snow-drift:change", () => renderLiveSnippet());
-      renderLiveSnippet();
+      const btnSnowballs = document.getElementById("btn-snowballs");
+      const btnThaw = document.getElementById("btn-thaw");
+      const btnAudio = document.getElementById("btn-audio");
+      const btnXray = document.getElementById("btn-xray");
+
+      function syncQuickPills() {
+        const isOn = (attr) => {
+          const v = snow.getAttribute(attr);
+          return v !== null && v !== "false" && v !== "off" && v !== "0";
+        };
+        btnSnowballs.setAttribute("aria-pressed", String(isOn("snowballs")));
+        btnThaw.setAttribute("aria-pressed", String((snow.getAttribute("thaw") || "off") !== "off"));
+        btnAudio.setAttribute("aria-pressed", String(isOn("audio")));
+        btnXray.setAttribute("aria-pressed", String(isOn("xray")));
+        syncButtons(snow.mode);
+        renderLiveSnippet();
+      }
+
+      document.querySelectorAll("[data-preset-run]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          snow.applyPreset(btn.getAttribute("data-preset-run"));
+          syncQuickPills();
+        });
+      });
+
+      btnSnowballs.addEventListener("click", () => {
+        const next = snow.getAttribute("snowballs") === "true" ? "false" : "true";
+        snow.setAttribute("snowballs", next);
+      });
+
+      btnThaw.addEventListener("click", () => {
+        const cur = snow.getAttribute("thaw") || "off";
+        snow.setAttribute("thaw", cur === "off" ? "cursor" : "off");
+      });
+
+      btnAudio.addEventListener("click", () => {
+        const next = snow.getAttribute("audio") === "true" ? "false" : "true";
+        snow.setAttribute("audio", next);
+      });
+
+      btnXray.addEventListener("click", () => {
+        const next = snow.getAttribute("xray") === "true" ? "false" : "true";
+        snow.setAttribute("xray", next);
+      });
+
+      if (typeof MutationObserver !== "undefined") {
+        new MutationObserver(syncQuickPills).observe(snow, { attributes: true });
+      }
+
+      snow.addEventListener("snow-drift:change", syncQuickPills);
+      syncQuickPills();
 
       // Launch a welcome flyby shortly after load so visitors see the convoy right away
       const params = new URLSearchParams(window.location.search);
       if (params.get("preview") === "1") {
+        snow.setAttribute("aurora", "true");
+        snow.setAttribute("frost", "true");
+        snow.setAttribute("lights", "true");
         setTimeout(() => {
+          snow.seedDrifts(0.75);
+          // Pre-grow icicles slightly for static preview capture
+          document.querySelectorAll(".specimen-card").forEach((el) => {
+            if (Array.isArray(el.__snowIcicles)) {
+              el.__snowIcicles.forEach((ic, idx) => {
+                ic.len = 9 + ((idx * 5) % 12);
+              });
+            }
+          });
           snow.flySanta({
             wake: true,
             direction: "right",
@@ -821,6 +947,9 @@
             altitude: 136,
             progress: 0.56,
           });
+          if (params.get("wheel") === "1") {
+            snow.openMenu(document.querySelector("[data-snow-drift-wheel]"));
+          }
         }, 250);
       } else {
         setTimeout(() => {

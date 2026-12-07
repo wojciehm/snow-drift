@@ -36,6 +36,18 @@ import {
   normalizeFlakeStyle,
   pickFlakeKind,
 } from "../src/flakes.js";
+import {
+  ensureElementIcicles,
+  stepSurfaceCornicesAndCrust,
+  stepIceAndThaw,
+  shatterIciclesNear,
+} from "../src/ice.js";
+import { computeAlmanacPalette } from "../src/atmosphere.js";
+import {
+  isInteractiveTarget,
+  SnowballManager,
+  WinterBirdFlock,
+} from "../src/world.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -261,7 +273,145 @@ test("Santa sleigh convoy spawns valid trajectories, gallops across viewport, an
   assert.ok(dust.length < initialDust, "Stardust particles fade and clean up");
 });
 
-test("Dist artifacts exist and minified bundle stays under 16 KB gzip budget", () => {
+test("v2.0.0 Ice, Cornices, Crust, and Thaw physics grow icicles, calve cornices, and melt snow", () => {
+  const el = {};
+  const bins = ensureBinsArray(null, 240, BIN_PX);
+  for (let i = 3; i < bins.length - 3; i++) bins[i] = 10;
+
+  const surf = {
+    el,
+    shape: "flat",
+    left: 40,
+    right: 280,
+    top: 120,
+    bottom: 200,
+    width: 240,
+    maxH: 24,
+    bins,
+    minBin: 2,
+    maxBin: bins.length - 3,
+    crust: 0,
+    corniceL: 0,
+    corniceR: 0,
+  };
+
+  const icicles = ensureElementIcicles(el, 240);
+  assert.ok(icicles.length >= 4);
+
+  const chunks = [];
+  for (let t = 0; t < 120; t++) {
+    stepSurfaceCornicesAndCrust([surf], 2.2, true, true, "off", chunks, 100);
+  }
+  assert.ok(surf.crust > 0.1, "Snowpack crust strengthens over time");
+  assert.ok(surf.corniceR > 2.0, "Leeward right cornice overhangs in positive wind");
+
+  const shards = [];
+  const drips = [];
+  const steam = [];
+  const floor = ensureBinsArray(null, 400, BIN_PX);
+  floor.fill(18);
+
+  for (let t = 0; t < 160; t++) {
+    stepIceAndThaw({
+      surfaces: [surf],
+      bottomBins: floor,
+      maxBottomH: 200,
+      viewportW: 400,
+      viewportH: 500,
+      iciclesOn: true,
+      thawMode: "off",
+      mouseX: -999,
+      mouseY: -999,
+      shards,
+      drips,
+      steam,
+    });
+  }
+  assert.ok(icicles[0].len > 4, "Icicles grow beneath snow-covered cards");
+
+  const broken = shatterIciclesNear([surf], surf.left + 240 * icicles[0].frac, 202, 24, shards);
+  assert.ok(broken >= 1 && shards.length >= 1, "Shattering icicles spawns falling ice shards");
+
+  const beforeFloor = floor[20];
+  for (let t = 0; t < 30; t++) {
+    stepIceAndThaw({
+      surfaces: [surf],
+      bottomBins: floor,
+      maxBottomH: 200,
+      viewportW: 400,
+      viewportH: 500,
+      iciclesOn: true,
+      thawMode: "cursor",
+      mouseX: 20 * BIN_PX,
+      mouseY: 500 - floor[20],
+      shards,
+      drips,
+      steam,
+    });
+  }
+  assert.ok(floor[20] < beforeFloor - 4, "Warm cursor melts snowbank locally");
+});
+
+test("v2.0.0 Almanac solar palette, Snowball packing/splatter, and Bird startle work deterministically", () => {
+  assert.equal(computeAlmanacPalette(true, false).phase, "default");
+  assert.equal(
+    computeAlmanacPalette(true, true, new Date("2026-12-07T07:30:00")).phase,
+    "dawn"
+  );
+  assert.equal(
+    computeAlmanacPalette(true, true, new Date("2026-12-07T16:15:00")).phase,
+    "dusk"
+  );
+  assert.equal(
+    computeAlmanacPalette(true, true, new Date("2026-12-07T23:30:00")).phase,
+    "midnight"
+  );
+
+  // Interactive target guard prevents hijacking buttons/links
+  const fakeBtn = { closest: (sel) => (sel.includes("button") ? {} : null) };
+  assert.equal(isInteractiveTarget(fakeBtn), true);
+  assert.equal(isInteractiveTarget(null), false);
+
+  const floor = ensureBinsArray(null, 1000, BIN_PX);
+  floor.fill(24);
+  const sb = new SnowballManager();
+  const started = sb.tryStartPack(120, 500 - 20, null, false, [], floor, 500);
+  assert.equal(started, true, "Scoops snowball from deep floor drift");
+  sb.movePack(180, 440);
+  const ball = sb.releasePack();
+  assert.ok(ball && sb.balls.length === 1);
+
+  const chunks = [];
+  for (let t = 0; t < 120 && sb.balls.length > 0; t++) {
+    sb.step({
+      surfaces: [],
+      bottomBins: floor,
+      maxBottomH: 200,
+      viewportW: 1000,
+      viewportH: 500,
+      windCurrent: 0.2,
+      chunks,
+      shards: [],
+    });
+  }
+  assert.equal(sb.balls.length, 0, "Thrown snowball lands and splatters");
+  assert.ok(chunks.length > 0, "Snowball splatter emits spray chunks");
+
+  const flock = new WinterBirdFlock();
+  flock.birds.push({ state: "perched", x: 150, y: 120, vx: 0, vy: 0, dir: 1 });
+  flock.startleNear(160, 125, 60);
+  assert.equal(flock.birds[0].state, "leaving");
+});
+
+test("Dist artifacts exist and minified v2.0.0 bundle stays under 40 KB gzip budget", async () => {
+  const esmMod = await import("../dist/snow-drift.js");
+  assert.ok(
+    esmMod.SnowDriftElement.observedAttributes.includes("icicles") &&
+      esmMod.SnowDriftElement.observedAttributes.includes("xray") &&
+      esmMod.SnowDriftElement.observedAttributes.includes("snowballs"),
+    "v2.0.0 attributes are registered on SnowDriftElement"
+  );
+
   for (const rel of [
     "dist/snow-drift.js",
     "dist/snow-drift.cjs",
@@ -276,7 +426,7 @@ test("Dist artifacts exist and minified bundle stays under 16 KB gzip budget", (
   const minBytes = readFileSync(resolve(root, "dist/snow-drift.min.js"));
   const gzBytes = gzipSync(minBytes, { level: 9 });
   assert.ok(
-    gzBytes.length < 20 * 1024,
-    `Expected gzipped bundle < 20 KB, got ${gzBytes.length} bytes`
+    gzBytes.length < 40 * 1024,
+    `Expected gzipped bundle < 40 KB, got ${gzBytes.length} bytes`
   );
 });
