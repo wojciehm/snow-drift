@@ -42,10 +42,10 @@ function annularSectorPath(cx, cy, rInner, rOuter, startDeg, endDeg) {
 export const RADIAL_MENU_CSS = `
 .sd-dock-wrap{position:fixed;z-index:calc(var(--snow-drift-z,9990) + 2);display:none;align-items:center;gap:4px;padding:3px;border-radius:999px;border:1px solid rgba(148,163,184,.26);background:rgba(15,23,42,.84);color:#e2e8f0;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 8px 24px rgba(2,6,23,.28);font:500 13px/1.2 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;user-select:none}
 .sd-dock-wrap[data-visible=true]{display:inline-flex}
-.sd-dock-wrap[data-pos=bottom-right]{right:18px;bottom:18px}
-.sd-dock-wrap[data-pos=bottom-left]{left:18px;bottom:18px}
-.sd-dock-wrap[data-pos=top-right]{right:18px;top:18px}
-.sd-dock-wrap[data-pos=top-left]{left:18px;top:18px}
+.sd-dock-wrap[data-pos=bottom-right]{right:24px;bottom:44px}
+.sd-dock-wrap[data-pos=bottom-left]{left:24px;bottom:44px}
+.sd-dock-wrap[data-pos=top-right]{right:24px;top:22px}
+.sd-dock-wrap[data-pos=top-left]{left:24px;top:22px}
 .sd-dock-wrap[data-light=true]{background:rgba(255,255,255,.9);color:#0f172a;border-color:rgba(100,116,139,.25);box-shadow:0 8px 24px rgba(15,23,42,.1)}
 .sd-toggle,.sd-wheel-trigger{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:5px 11px;border-radius:999px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;transition:background-color .16s ease,color .16s ease,transform .16s cubic-bezier(.23,1,.32,1)}
 .sd-wheel-trigger{padding:5px 9px;border-left:1px solid rgba(148,163,184,.2);border-radius:0 999px 999px 0}
@@ -61,11 +61,13 @@ export const RADIAL_MENU_CSS = `
 @keyframes sd-spin{to{transform:rotate(360deg)}}
 .sd-radial-overlay{position:fixed;inset:0;z-index:calc(var(--snow-drift-z,9990) + 3);display:none;pointer-events:auto}
 .sd-radial-overlay[data-open=true]{display:block}
-.sd-radial-panel{position:fixed;width:308px;display:flex;flex-direction:column;align-items:center;gap:10px;transform:scale(.95);opacity:0;transition:transform .18s cubic-bezier(.23,1,.32,1),opacity .18s ease}
+.sd-radial-panel{position:fixed;display:flex;flex-direction:column;align-items:center;gap:12px;max-height:calc(100vh - 28px);overflow-y:auto;transform:scale(.95);opacity:0;transition:transform .18s cubic-bezier(.23,1,.32,1),opacity .18s ease}
+.sd-radial-panel[data-dir=row]{flex-direction:row;align-items:center;overflow:visible}
+.sd-radial-panel[data-dir=row-reverse]{flex-direction:row-reverse;align-items:center;overflow:visible}
 .sd-radial-overlay[data-open=true] .sd-radial-panel{transform:scale(1);opacity:1}
-.sd-wheel-box{position:relative;width:276px;height:276px;border-radius:50%;background:radial-gradient(circle,rgba(15,23,42,.92) 0%,rgba(9,15,28,.96) 100%);border:1px solid rgba(148,179,214,.28);box-shadow:0 22px 54px rgba(2,6,23,.55);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
-.sd-radial-overlay[data-light=true] .sd-wheel-box{background:radial-gradient(circle,rgba(255,255,255,.95) 0%,rgba(241,246,251,.97) 100%);border-color:rgba(30,58,95,.2);box-shadow:0 20px 48px rgba(15,23,42,.16)}
-.sd-wheel-svg{width:276px;height:276px;display:block;overflow:visible}
+.sd-wheel-box{position:relative;width:264px;height:264px;flex-shrink:0;border-radius:50%;background:radial-gradient(circle,rgba(15,23,42,.94) 0%,rgba(9,15,28,.97) 100%);border:1px solid rgba(148,179,214,.3);box-shadow:0 22px 54px rgba(2,6,23,.58);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.sd-radial-overlay[data-light=true] .sd-wheel-box{background:radial-gradient(circle,rgba(255,255,255,.96) 0%,rgba(241,246,251,.98) 100%);border-color:rgba(30,58,95,.22);box-shadow:0 20px 48px rgba(15,23,42,.16)}
+.sd-wheel-svg{width:264px;height:264px;display:block;overflow:visible}
 .sd-sector{fill:rgba(30,41,59,.66);stroke:rgba(148,179,214,.22);stroke-width:1.2;cursor:pointer;transition:fill .15s ease,stroke .15s ease}
 .sd-radial-overlay[data-light=true] .sd-sector{fill:rgba(226,236,248,.75);stroke:rgba(30,58,95,.16)}
 .sd-sector:hover{fill:rgba(56,189,248,.22);stroke:rgba(56,189,248,.6)}
@@ -81,7 +83,7 @@ export const RADIAL_MENU_CSS = `
 .sd-radial-overlay[data-light=true] .sd-hub-btn{background:#ffffff;color:#0f172a;border-color:rgba(2,132,199,.45);box-shadow:0 4px 14px rgba(15,23,42,.1)}
 .sd-hub-btn:hover{border-color:#38bdf8;transform:translate(-50%,-50%) scale(1.03)}
 .sd-hub-sub{font-size:9.5px;font-weight:500;opacity:.72;text-transform:uppercase;letter-spacing:.04em}
-.sd-tray{width:308px;padding:12px 14px;border-radius:14px;background:rgba(13,21,36,.94);border:1px solid rgba(148,179,214,.26);color:#e2e8f0;box-shadow:0 18px 42px rgba(2,6,23,.5);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font:500 12px/1.35 system-ui,-apple-system,sans-serif}
+.sd-tray{width:296px;flex-shrink:0;padding:12px 14px;border-radius:14px;background:rgba(13,21,36,.95);border:1px solid rgba(148,179,214,.28);color:#e2e8f0;box-shadow:0 18px 42px rgba(2,6,23,.52);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font:500 12px/1.35 system-ui,-apple-system,sans-serif}
 .sd-radial-overlay[data-light=true] .sd-tray{background:rgba(255,255,255,.95);color:#0f172a;border-color:rgba(30,58,95,.18);box-shadow:0 14px 34px rgba(15,23,42,.12)}
 .sd-tray-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)}
 .sd-tray-title{font-weight:700;font-size:12.5px;letter-spacing:-.01em;color:#38bdf8}
@@ -170,9 +172,9 @@ export class RadialWheelController {
         </div>
         <div class="sd-tray" part="radial-tray">
           <div class="sd-presets">
-            <button type="button" class="sd-chip" data-preset="cozy">Cozy Blog</button>
+            <button type="button" class="sd-chip" data-preset="cozy">Cozy</button>
             <button type="button" class="sd-chip" data-preset="wonderland">Wonderland ✨</button>
-            <button type="button" class="sd-chip" data-preset="arctic">Arctic Storm</button>
+            <button type="button" class="sd-chip" data-preset="arctic">Arctic</button>
             <button type="button" class="sd-chip" data-preset="minimal">Minimal</button>
           </div>
           <div class="sd-tray-head">
@@ -242,40 +244,65 @@ export class RadialWheelController {
     if (!this.overlay) this.mount();
     if (!this.overlay) return;
     this.isOpen = true;
-
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 720;
-    const panelW = 308;
-    const panelH = 440;
-
-    let left = vw - panelW - 20;
-    let top = vh - panelH - 24;
-
-    const targetAnchor =
+    this._anchorEl =
       anchorEl ||
       (this.shadow &&
         this.shadow.querySelector('.sd-dock-wrap[data-visible="true"]')) ||
       null;
 
-    if (targetAnchor && typeof targetAnchor.getBoundingClientRect === "function") {
-      const r = targetAnchor.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        left = r.left + r.width * 0.5 - panelW * 0.5;
-        top = r.top + r.height * 0.5 - panelH * 0.5;
-      }
+    this.overlay.setAttribute("data-light", String(!this.host.isDark));
+    this.overlay.setAttribute("data-open", "true");
+    window.addEventListener("keydown", this._onKeyDown);
+    this.selectSector(this.selectedSector);
+  }
+
+  _positionPanel() {
+    if (!this.overlay || !this.panel || !this.isOpen) return;
+
+    const docEl = document.documentElement;
+    const vw = (docEl && docEl.clientWidth) || window.innerWidth || 1280;
+    const vh = (docEl && docEl.clientHeight) || window.innerHeight || 720;
+
+    let anchorRect = null;
+    if (this._anchorEl && typeof this._anchorEl.getBoundingClientRect === "function") {
+      const r = this._anchorEl.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) anchorRect = r;
     }
 
-    // Clamp cleanly inside viewport with 16px margin so 360° wheel never clips!
+    const isRightHalf = anchorRect
+      ? anchorRect.left + anchorRect.width * 0.5 > vw * 0.5
+      : true;
+    const isBottomHalf = anchorRect
+      ? anchorRect.top + anchorRect.height * 0.5 > vh * 0.52
+      : true;
+
+    // Use side-by-side layout on desktop viewports (>= 640px) so total height is ~264px
+    // and the menu tray is 100% visible right beside the wheel without ever clipping vertically!
+    if (vw >= 640) {
+      this.panel.setAttribute("data-dir", isRightHalf ? "row-reverse" : "row");
+    } else {
+      this.panel.setAttribute("data-dir", "column");
+    }
+
+    const panelW = this.panel.offsetWidth || (vw >= 640 ? 572 : 296);
+    const panelH = this.panel.offsetHeight || (vw >= 640 ? 270 : 480);
+
+    let left = vw - panelW - 20;
+    let top = vh - panelH - 96;
+
+    if (anchorRect) {
+      left = isRightHalf ? anchorRect.right - panelW : anchorRect.left;
+      top = isBottomHalf
+        ? anchorRect.top - panelH - 14
+        : anchorRect.bottom + 12;
+    }
+
+    // Clamp cleanly inside client viewport (excludes scrollbar width!) with 16px margin
     left = Math.max(16, Math.min(vw - panelW - 16, left));
     top = Math.max(16, Math.min(vh - panelH - 16, top));
 
     this.panel.style.left = `${Math.round(left)}px`;
     this.panel.style.top = `${Math.round(top)}px`;
-
-    this.overlay.setAttribute("data-light", String(!this.host.isDark));
-    this.overlay.setAttribute("data-open", "true");
-    window.addEventListener("keydown", this._onKeyDown);
-    this.selectSector(this.selectedSector);
   }
 
   close() {
@@ -420,6 +447,7 @@ export class RadialWheelController {
     }
 
     this._renderSectorTray(this.selectedSector);
+    this._positionPanel();
   }
 
   _renderSectorTray(sec) {
