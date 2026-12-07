@@ -6,10 +6,11 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   upload:
-    name: Attach Built Bundles to GitHub Release
+    name: Attach Built Bundles & Publish to npm
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,7 +18,8 @@ jobs:
           ref: ${{ github.event.release.tag_name }}
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
           cache: npm
       - run: npm ci
       - run: npm test
@@ -31,3 +33,10 @@ jobs:
             dist/snow-drift.cjs \
             dist/snow-drift.d.ts \
             --clobber
+      - name: Publish to npm (OIDC Trusted Publisher or NPM_TOKEN)
+        continue-on-error: true
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm install -g npm@latest
+          npm publish --provenance --access public
