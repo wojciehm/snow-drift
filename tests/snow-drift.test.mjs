@@ -22,6 +22,8 @@ import {
   depositBottom,
   findAvalanchePeak,
   shearAvalanche,
+  applyScrollToSurface,
+  isOccludedBySticky,
 } from "../src/physics.js";
 
 import {
@@ -401,6 +403,52 @@ test("v2.0.0 Almanac solar palette, Snowball packing/splatter, and Bird startle 
   flock.birds.push({ state: "perched", x: 150, y: 120, vx: 0, vy: 0, dir: 1 });
   flock.startleNear(160, 125, 60);
   assert.equal(flock.birds[0].state, "leaving");
+});
+
+test("v2.0.1 Sticky toolbar scroll tracking & occlusion prevent detached floating snowbanks", () => {
+  // Simulates .control-dock (`position: sticky; top: 16px`) starting at y=260..360
+  const stickyBar = {
+    el: { id: "control-dock" },
+    shape: "flat",
+    isSticky: true,
+    elTop: 260,
+    top: 260,
+    bottom: 360,
+    left: 100,
+    right: 900,
+    width: 800,
+  };
+
+  // Phase 1: Scroll down 100px (not yet stuck -> liveRect.top moves from 260 to 160)
+  const dy1 = applyScrollToSurface(stickyBar, 100, { top: 160, left: 100, right: 900 });
+  assert.equal(dy1, 100);
+  assert.equal(stickyBar.top, 160);
+  assert.equal(stickyBar.bottom, 260);
+
+  // Phase 2: Scroll down 200px -> element clamps at sticky top: 16px (moves 144px, zero overshoot!)
+  const dy2 = applyScrollToSurface(stickyBar, 200, { top: 16, left: 100, right: 900 });
+  assert.equal(dy2, 144);
+  assert.equal(stickyBar.top, 16);
+  assert.equal(stickyBar.bottom, 116);
+
+  // Phase 3: Scroll down another 150px while pinned at 16px -> stays rock-solid at 16px
+  const dy3 = applyScrollToSurface(stickyBar, 150, { top: 16, left: 100, right: 900 });
+  assert.equal(dy3, 0);
+  assert.equal(stickyBar.top, 16);
+
+  // Phase 4: Scroll all the way back to top (-450px) -> unpins smoothly back to y=260!
+  const dy4 = applyScrollToSurface(stickyBar, -450, { top: 260, left: 100, right: 900 });
+  assert.equal(dy4, -244);
+  assert.equal(stickyBar.top, 260);
+  assert.equal(stickyBar.bottom, 360);
+
+  // Occlusion check when stickyBar is pinned at top=16..116
+  stickyBar.top = 16;
+  stickyBar.bottom = 116;
+  const lowerCard = { el: { id: "card-1" }, isSticky: false };
+  assert.equal(isOccludedBySticky(400, 60, lowerCard, [stickyBar]), true);
+  assert.equal(isOccludedBySticky(400, 150, lowerCard, [stickyBar]), false);
+  assert.equal(isOccludedBySticky(400, 16, stickyBar, [stickyBar]), false);
 });
 
 test("Dist artifacts exist and minified v2.0.0 bundle stays under 40 KB gzip budget", async () => {

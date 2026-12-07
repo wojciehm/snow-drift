@@ -396,3 +396,53 @@ export function shearAvalanche(
 
   return spawned;
 }
+
+/**
+ * Updates a surface's viewport coordinates during a page scroll event.
+ * - Normal scrolling elements (!surf.isSticky) shift by `scrollDy` with zero DOM layout reads.
+ * - `position: sticky` / `position: fixed` elements read `liveRect` so they track 1:1 while
+ *   scrolling freely, clamp cleanly at their CSS `top` threshold without overshoot, stay pinned,
+ *   and unpin smoothly when scrolling back up.
+ */
+export function applyScrollToSurface(surf, scrollDy, liveRect = null) {
+  let moveDy = scrollDy;
+  if (surf.isSticky) {
+    if (liveRect) {
+      const prevElTop = surf.elTop !== undefined ? surf.elTop : surf.top;
+      moveDy = prevElTop - liveRect.top;
+      surf.elTop = liveRect.top;
+      if (surf.shape !== "text") {
+        surf.left = liveRect.left;
+        surf.right = liveRect.right;
+      }
+    } else {
+      moveDy = 0;
+    }
+  } else if (surf.elTop !== undefined) {
+    surf.elTop -= scrollDy;
+  }
+
+  if (moveDy !== 0) {
+    surf.top -= moveDy;
+    if (surf.bottom !== undefined) surf.bottom -= moveDy;
+  }
+  return moveDy;
+}
+
+/**
+ * Checks whether a point (x, y) belonging to a non-sticky surface is visually
+ * hidden behind any pinned sticky/fixed bar in `stickyBlockers`.
+ */
+export function isOccludedBySticky(x, y, surf, stickyBlockers) {
+  if (!stickyBlockers || stickyBlockers.length === 0 || (surf && surf.isSticky)) {
+    return false;
+  }
+  for (let i = 0; i < stickyBlockers.length; i++) {
+    const sb = stickyBlockers[i];
+    if (surf && sb.el && sb.el === surf.el) continue;
+    if (x >= sb.left && x <= sb.right && y >= sb.top + 2 && y <= sb.bottom) {
+      return true;
+    }
+  }
+  return false;
+}

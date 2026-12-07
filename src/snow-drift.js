@@ -13,6 +13,8 @@ import {
   depositBottom,
   findAvalanchePeak,
   shearAvalanche,
+  applyScrollToSurface,
+  isOccludedBySticky,
 } from "./physics.js";
 import {
   clampSantaInt,
@@ -825,6 +827,7 @@ export class SnowDriftElement extends BaseElement {
           el,
           shape,
           isSticky: Boolean(el.__snowStickyCached),
+          elTop: r.top,
           left: r.left,
           right: r.right,
           top: r.top,
@@ -1237,6 +1240,7 @@ export class SnowDriftElement extends BaseElement {
         el,
         shape: "text",
         isSticky: Boolean(el.__snowStickyCached),
+        elTop: elRect.top,
         left,
         right,
         top,
@@ -2249,14 +2253,43 @@ export class SnowDriftElement extends BaseElement {
     const sfActive = this._santaFlight;
     const palette = computeAlmanacPalette(isDark, this._almanacEnabled);
 
+    const stickyBlockers = [];
+    for (let sb = 0; sb < this._visibleSurfaces.length; sb++) {
+      const s = this._visibleSurfaces[sb];
+      if (
+        s.isSticky &&
+        s.shape !== "text" &&
+        s.bottom !== undefined &&
+        s.bottom > 0 &&
+        s.top < this._h
+      ) {
+        stickyBlockers.push(s);
+      }
+    }
+
+    const pushStickyMask = () => {
+      if (stickyBlockers.length === 0) return false;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, this._w, this._h);
+      for (let sb = 0; sb < stickyBlockers.length; sb++) {
+        const b = stickyBlockers[sb];
+        ctx.rect(b.left, b.top, b.width, Math.max(0, b.bottom - b.top));
+      }
+      ctx.clip("evenodd");
+      return true;
+    };
+
     // #7 Aurora Borealis & Diamond Dust glints
     if (this._auroraEnabled) {
       drawAuroraAndDiamondDust(ctx, this._w, this._h, this._frameCounter, isDark);
     }
 
-    // #12 Smoking DOM chimneys
+    // #12 Smoking DOM chimneys (clipped behind sticky bars when scrolling underneath)
     if (chimneysOn || this._chimneys.smoke.length > 0) {
+      const masked = pushStickyMask();
       this._chimneys.draw(ctx, chimneysOn, isDark);
+      if (masked) ctx.restore();
     }
 
     // #6 Volumetric DOM light cones & Santa sleigh headlight beam
@@ -2354,6 +2387,7 @@ export class SnowDriftElement extends BaseElement {
             const bIdx = Math.max(surf.minBin, Math.min(surf.maxBin, Math.round(localBin)));
             const baseY = baseSurfaceY(surf, bIdx, BIN_PX);
             if (baseY < 6 || baseY >= groundY || baseY > this._h - 12) continue;
+            if (isOccludedBySticky(f.x, baseY, surf, stickyBlockers)) continue;
 
             const topSurfaceY = baseY - surf.bins[bIdx];
             if (f.y >= topSurfaceY - f.r && f.y <= baseY + 4.5) {
@@ -2438,6 +2472,7 @@ export class SnowDriftElement extends BaseElement {
         const cLocal = (ch.x - cSurf.left) / BIN_PX;
         const cBin = Math.max(cSurf.minBin, Math.min(cSurf.maxBin, Math.round(cLocal)));
         const cBase = baseSurfaceY(cSurf, cBin, BIN_PX);
+        if (isOccludedBySticky(ch.x, cBase, cSurf, stickyBlockers)) continue;
         const cTop = cBase - cSurf.bins[cBin];
         if (ch.y >= cTop - ch.r && ch.y <= cBase + 6 && Math.random() < 0.44) {
           depositOnSurface(cSurf, cLocal, ch.r * 1.15, 1.15, BIN_PX);
@@ -2472,14 +2507,22 @@ export class SnowDriftElement extends BaseElement {
     }
 
     // 3. Surface snowbanks, floor drift, icicles/steam, birds, gifts, snowballs, frost & X-Ray
+    const nonStickySurfaces = [];
+    const stickySurfaces = [];
     for (let d = 0; d < this._visibleSurfaces.length; d++) {
       const vs = this._visibleSurfaces[d];
-      if (vs.top > -32 && vs.top < this._h + 20) {
+      if (vs.isSticky) stickySurfaces.push(vs);
+      else nonStickySurfaces.push(vs);
+    }
+
+    // Pass 3A: Scrolling background cards (clipped cleanly behind sticky toolbars/headers)
+    const maskedCards = pushStickyMask();
+    for (let d = 0; d < nonStickySurfaces.length; d++) {
+      const vs = nonStickySurfaces[d];
+      if (vs.top > -48 && vs.top < this._h + 24) {
         this._drawSurfaceDrift(vs, isDark, palette);
       }
     }
-    this._drawBottomDrift(maxBottomH, isDark, palette);
-
     if (
       iciclesOn ||
       this._iceShards.length > 0 ||
@@ -2488,7 +2531,7 @@ export class SnowDriftElement extends BaseElement {
     ) {
       drawIceAndSteam(
         ctx,
-        this._visibleSurfaces,
+        nonStickySurfaces,
         this._iceShards,
         this._iceDrips,
         this._thawSteam,
@@ -2496,13 +2539,33 @@ export class SnowDriftElement extends BaseElement {
         isDark
       );
     }
-
     if (this._birds.birds.length > 0) {
       this._birds.draw(ctx);
     }
-
     if (this._santaGifts.length > 0) {
-      drawSantaGifts(ctx, this._santaGifts, isDark);
+      const nonStickyGifts = this._santaGifts.filter((g) => g.landed && !g.isSticky);
+      if (nonStickyGifts.length > 0) {
+        drawSantaGifts(ctx, nonStickyGifts, isDark);
+      }
+    }
+    if (maskedCards) ctx.restore();
+
+    // Pass 3B: Sticky/fixed bars, floor snowbank & foreground/sticky gifts (unclipped)
+    for (let d = 0; d < stickySurfaces.length; d++) {
+      const vs = stickySurfaces[d];
+      if (vs.top > -48 && vs.top < this._h + 24) {
+        this._drawSurfaceDrift(vs, isDark, palette);
+      }
+    }
+    if (iciclesOn && stickySurfaces.length > 0) {
+      drawIceAndSteam(ctx, stickySurfaces, [], [], [], iciclesOn, isDark);
+    }
+    this._drawBottomDrift(maxBottomH, isDark, palette);
+    if (this._santaGifts.length > 0) {
+      const fgOrStickyGifts = this._santaGifts.filter((g) => !g.landed || g.isSticky);
+      if (fgOrStickyGifts.length > 0) {
+        drawSantaGifts(ctx, fgOrStickyGifts, isDark);
+      }
     }
 
     if (this._snowballs.packing || this._snowballs.balls.length > 0) {
@@ -2548,26 +2611,57 @@ export class SnowDriftElement extends BaseElement {
       if (this._scrollPhysicsEnabled) {
         this._scrollImpulse = Math.max(-18, Math.min(18, this._scrollImpulse + dy * 0.32));
       }
+      let stickyRectCache = null;
+      let stickyDeltas = null;
+
       for (let i = 0; i < this._visibleSurfaces.length; i++) {
         const surf = this._visibleSurfaces[i];
-        if (!surf.isSticky) {
-          surf.top -= dy;
-          if (surf.bottom !== undefined) surf.bottom -= dy;
-          if (
-            this._scrollPhysicsEnabled &&
-            this._avalanchesEnabled &&
-            Math.abs(dy) > 34 &&
-            this._frameCounter >= surf.cooldownUntil &&
-            this._surfaceMaxSnow(surf) > surf.maxH * 0.72
-          ) {
-            const mid = Math.round((surf.minBin + surf.maxBin) * 0.5);
-            this._runAvalancheOnSurface(surf, mid);
+        let liveRect = null;
+        if (surf.isSticky && surf.el && typeof surf.el.getBoundingClientRect === "function") {
+          if (!stickyRectCache) stickyRectCache = new Map();
+          liveRect = stickyRectCache.get(surf.el);
+          if (!liveRect) {
+            liveRect = surf.el.getBoundingClientRect();
+            stickyRectCache.set(surf.el, liveRect);
+          }
+        }
+        const moveDy = applyScrollToSurface(surf, dy, liveRect);
+        if (surf.isSticky && surf.el) {
+          if (!stickyDeltas) stickyDeltas = new Map();
+          stickyDeltas.set(surf.el, moveDy);
+        }
+        if (
+          moveDy !== 0 &&
+          this._scrollPhysicsEnabled &&
+          this._avalanchesEnabled &&
+          Math.abs(moveDy) > 34 &&
+          this._frameCounter >= surf.cooldownUntil &&
+          this._surfaceMaxSnow(surf) > surf.maxH * 0.72
+        ) {
+          const mid = Math.round((surf.minBin + surf.maxBin) * 0.5);
+          this._runAvalancheOnSurface(surf, mid);
+        }
+      }
+
+      if (this._chimneys.chimneys.length > 0) {
+        for (let c = 0; c < this._chimneys.chimneys.length; c++) {
+          const ch = this._chimneys.chimneys[c];
+          if (ch.el && stickyDeltas && stickyDeltas.has(ch.el)) {
+            ch.y -= stickyDeltas.get(ch.el);
+          } else {
+            ch.y -= dy;
           }
         }
       }
+
       for (let g = 0; g < this._santaGifts.length; g++) {
         const gift = this._santaGifts[g];
-        if (gift.landed && !gift.isSticky) {
+        if (!gift.landed) continue;
+        if (gift.isSticky) {
+          if (gift.surfaceEl && stickyDeltas && stickyDeltas.has(gift.surfaceEl)) {
+            gift.y -= stickyDeltas.get(gift.surfaceEl);
+          }
+        } else {
           gift.y -= dy;
         }
       }
