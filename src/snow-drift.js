@@ -70,6 +70,7 @@ import {
 
 const DEFAULT_STORAGE_KEY = "snow-drift-mode";
 const PERSIST_SESSION_KEY = "snow-drift-persist-v2";
+const PERSIST_PREF_KEY = "snow-drift-persist-enabled";
 const MAX_POOL = 360;
 const MAX_CHUNKS = 280;
 
@@ -96,18 +97,85 @@ function parseNumAttr(val, fallback, min, max) {
   return Math.max(min, Math.min(max, n));
 }
 
-function parseRgbLuminance(cssColor) {
-  if (!cssColor || cssColor === "transparent") return null;
-  const m = cssColor.match(
-    /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,/\s]+([\d.]+))?\s*\)/i
+let __colorProbeCtx = null;
+
+export function parseRgbLuminance(cssColor) {
+  if (!cssColor) return null;
+  const raw = String(cssColor).trim();
+  if (!raw || raw === "transparent" || raw === "rgba(0, 0, 0, 0)") return null;
+
+  const m = raw.match(
+    /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,/\s]+([\d.%]+))?\s*\)$/i
   );
-  if (!m) return null;
-  const alpha = m[4] !== undefined ? parseFloat(m[4]) : 1;
-  if (alpha < 0.15) return null;
-  const r = parseFloat(m[1]);
-  const g = parseFloat(m[2]);
-  const b = parseFloat(m[3]);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (m) {
+    let alpha = 1;
+    if (m[4] !== undefined) {
+      alpha = m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    }
+    if (alpha < 0.15) return null;
+    const r = parseFloat(m[1]);
+    const g = parseFloat(m[2]);
+    const b = parseFloat(m[3]);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  // CSS Color Level 4 oklch(L C H [/ A]) & oklab(L a b [/ A]) where L is 0..1 or 0%..100%
+  const okMatch = raw.match(
+    /^ok(?:lch|lab)\(\s*([\d.]+)(%?)\s+[-\d.%]+[\s,]+[-\d.degturnradgrad%]+(?:\s*\/\s*([\d.%]+))?\s*\)$/i
+  );
+  if (okMatch) {
+    let alpha = 1;
+    if (okMatch[3] !== undefined) {
+      alpha = okMatch[3].endsWith("%") ? parseFloat(okMatch[3]) / 100 : parseFloat(okMatch[3]);
+    }
+    if (alpha < 0.15) return null;
+    const lRaw = parseFloat(okMatch[1]);
+    const l01 = okMatch[2] === "%" ? lRaw / 100 : lRaw;
+    // Perceptual lightness L (Oklab cube-root transfer): approximate sRGB Y ~ L^3 * 255
+    const y = Math.max(0, Math.min(1, l01 * l01 * l01));
+    return y * 255;
+  }
+
+  // CIE lab(L a b [/ A]) & lch(L C H [/ A]) where L is 0..100
+  const labMatch = raw.match(
+    /^(?:lab|lch)\(\s*([\d.]+)%?\s+[-\d.%]+[\s,]+[-\d.degturnradgrad%]+(?:\s*\/\s*([\d.%]+))?\s*\)$/i
+  );
+  if (labMatch) {
+    let alpha = 1;
+    if (labMatch[2] !== undefined) {
+      alpha = labMatch[2].endsWith("%") ? parseFloat(labMatch[2]) / 100 : parseFloat(labMatch[2]);
+    }
+    if (alpha < 0.15) return null;
+    return Math.max(0, Math.min(255, (parseFloat(labMatch[1]) / 100) * 255));
+  }
+
+  // Universal browser fallback via 1x1 2D canvas for color(display-p3 ...), color-mix(), hwb(), etc.
+  if (typeof document !== "undefined") {
+    try {
+      if (!__colorProbeCtx) {
+        const c = document.createElement("canvas");
+        c.width = 1;
+        c.height = 1;
+        __colorProbeCtx = c.getContext("2d", { willReadFrequently: true });
+      }
+      if (__colorProbeCtx) {
+        __colorProbeCtx.clearRect(0, 0, 1, 1);
+        __colorProbeCtx.fillStyle = raw;
+        __colorProbeCtx.fillRect(0, 0, 1, 1);
+        const px = __colorProbeCtx.getImageData(0, 0, 1, 1).data;
+        if (px[3] < 38) return null;
+        return 0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2];
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+function isElementRendered(el) {
+  if (!el || typeof window === "undefined") return false;
+  if (el.offsetParent !== null) return true;
+  const cs = window.getComputedStyle(el);
+  return cs.display !== "none" && cs.visibility !== "hidden" && cs.position === "fixed";
 }
 
 function detectFixedOrSticky(el) {
@@ -228,9 +296,11 @@ export class SnowDriftElement extends BaseElement {
     this._nextGustFrame = 240;
 
     this._currentMode = "normal";
+    this._lastActiveMode = "normal";
     this._isDark = true;
-    this._boundExternalToggles = new Map();
-    this._boundExternalWheels = new Map();
+    this._lastCssWind = "";
+    this._syncingInitMode = false;
+    this._syncingPersistAttr = false;
     this._themeObserver = null;
     this._connected = false;
     this._didPreseed = false;
@@ -246,6 +316,9 @@ export class SnowDriftElement extends BaseElement {
     this._onPageHide = this._handlePageHide.bind(this);
     this._onDeviceOrientation = this._handleDeviceOrientation.bind(this);
     this._onDeviceMotion = this._handleDeviceMotion.bind(this);
+    this._onDocClick = this._handleDocClick.bind(this);
+    this._onDocKeyDown = this._handleDocKeyDown.bind(this);
+    this._onDocContextMenu = this._handleDocContextMenu.bind(this);
     this._tickBound = this._tick.bind(this);
 
     this._renderShadowDOM();
@@ -286,13 +359,26 @@ export class SnowDriftElement extends BaseElement {
     if (typeof window === "undefined" || !this._ctx) return;
     this._connected = true;
 
+    if (!this.hasAttribute("persist") && typeof sessionStorage !== "undefined") {
+      try {
+        if (sessionStorage.getItem(PERSIST_PREF_KEY) === "true") {
+          this._syncingPersistAttr = true;
+          this.setAttribute("persist", "true");
+          this._syncingPersistAttr = false;
+        }
+      } catch (_) {}
+    }
+
     this._syncZIndex();
-    this._syncControlsVisibility();
+    this._syncControlsVisibility(false);
     this._resolveInitialMode();
-    this._updateThemeState();
-    this._bindExternalToggles();
+    this._updateThemeState(true);
+    this._syncToggleAttributes();
     this._audio.setEnabled(this._audioEnabled);
     this._syncGyroListeners();
+    if (this._radial) {
+      this._radial.rebindIfConnected();
+    }
 
     window.addEventListener("scroll", this._onScroll, { passive: true });
     window.addEventListener("pointermove", this._onPointerMove, { passive: true });
@@ -302,6 +388,9 @@ export class SnowDriftElement extends BaseElement {
     window.addEventListener("resize", this._onResize, { passive: true });
     window.addEventListener("pagehide", this._onPageHide);
     document.addEventListener("visibilitychange", this._onVisibility);
+    document.addEventListener("click", this._onDocClick);
+    document.addEventListener("keydown", this._onDocKeyDown);
+    document.addEventListener("contextmenu", this._onDocContextMenu);
 
     if (typeof MutationObserver !== "undefined") {
       this._themeObserver = new MutationObserver(() => this._updateThemeState());
@@ -375,6 +464,9 @@ export class SnowDriftElement extends BaseElement {
     window.removeEventListener("resize", this._onResize);
     window.removeEventListener("pagehide", this._onPageHide);
     document.removeEventListener("visibilitychange", this._onVisibility);
+    document.removeEventListener("click", this._onDocClick);
+    document.removeEventListener("keydown", this._onDocKeyDown);
+    document.removeEventListener("contextmenu", this._onDocContextMenu);
     this._syncGyroListeners();
 
     if (this._themeObserver) {
@@ -385,15 +477,18 @@ export class SnowDriftElement extends BaseElement {
     if (this._radial) this._radial.destroy();
     this._audio.destroy();
     this._clearCssVars();
-    this._unbindExternalToggles();
   }
 
   attributeChangedCallback(name, oldVal, newVal) {
     if (oldVal === newVal || !this._connected) return;
+    if (this._radial) this._radial.onExternalAttrMutated();
     switch (name) {
       case "mode":
-        if (newVal && MODES.includes(newVal) && newVal !== this._currentMode) {
-          this._setModeInternal(newVal, false, false);
+        if (!this._syncingInitMode && newVal) {
+          const cleanMode = newVal.trim().toLowerCase();
+          if (MODES.includes(cleanMode) && cleanMode !== this._currentMode) {
+            this._setModeInternal(cleanMode, false, false);
+          }
         }
         break;
       case "flake-style":
@@ -403,15 +498,28 @@ export class SnowDriftElement extends BaseElement {
         this._syncZIndex();
         break;
       case "controls":
+        this._syncControlsVisibility(true);
+        break;
       case "controls-position":
-        this._syncControlsVisibility();
+        this._syncControlsVisibility(false);
+        if (this._radial && this._radial.isOpen && this._radial.openedFromDock) {
+          this._radial.reposition(true);
+        }
         break;
       case "toggle-selector":
-        this._bindExternalToggles();
         this._syncToggleAttributes();
         break;
       case "theme":
-        this._updateThemeState();
+        this._updateThemeState(true);
+        break;
+      case "persist":
+        if (!this._syncingPersistAttr && typeof sessionStorage !== "undefined") {
+          try {
+            const on = this._persistEnabled;
+            sessionStorage.setItem(PERSIST_PREF_KEY, String(on));
+            if (!on) sessionStorage.removeItem(PERSIST_SESSION_KEY);
+          } catch (_) {}
+        }
         break;
       case "surfaces":
       case "text-surfaces":
@@ -518,6 +626,12 @@ export class SnowDriftElement extends BaseElement {
     this._radial.applyPreset(presetName);
   }
 
+  wakeFromWheel() {
+    if (!this.active) {
+      this.mode = this._lastActiveMode || "normal";
+    }
+  }
+
   cycleMode() {
     const idx = MODES.indexOf(this._currentMode);
     const next = MODES[(idx + 1) % MODES.length];
@@ -526,6 +640,13 @@ export class SnowDriftElement extends BaseElement {
   }
 
   clearDrifts() {
+    this._didPreseed = true;
+    this._didRestorePersist = true;
+    if (typeof sessionStorage !== "undefined") {
+      try {
+        sessionStorage.removeItem(PERSIST_SESSION_KEY);
+      } catch (_) {}
+    }
     this._bottomBins.fill(0);
     this._chunks.length = 0;
     this._santaDust.length = 0;
@@ -567,7 +688,7 @@ export class SnowDriftElement extends BaseElement {
 
     for (let i = 0; i < this._visibleSurfaces.length; i++) {
       const surf = this._visibleSurfaces[i];
-      const textScale = surf.shape === "text" ? 0.52 : 1;
+      const textScale = surf.shape === "text" ? 0.68 : 1;
       for (let b = surf.minBin; b <= surf.maxBin; b++) {
         const sf = slopeFactor(surf, b, BIN_PX);
         const wave = 0.78 + 0.22 * Math.sin(b * 0.28 + i * 1.7);
@@ -599,16 +720,19 @@ export class SnowDriftElement extends BaseElement {
 
     let candidates = [];
     if (target === "all" || (target && target.all === true)) {
-      candidates = this._visibleSurfaces.filter((s) => this._surfaceMaxSnow(s) > 2.4);
+      candidates = this._visibleSurfaces.filter(
+        (s) => this._surfaceMaxSnow(s) > (s.shape === "text" ? 1.6 : 2.2)
+      );
     } else if (typeof HTMLElement !== "undefined" && target instanceof HTMLElement) {
       candidates = this._visibleSurfaces.filter((s) => s.el === target);
     } else {
       let best = null;
-      let bestScore = 2.4;
+      let bestScore = 1.6;
       for (let i = 0; i < this._visibleSurfaces.length; i++) {
         const s = this._visibleSurfaces[i];
         const maxSnow = this._surfaceMaxSnow(s);
-        if (maxSnow > bestScore) {
+        const minReq = s.shape === "text" ? 1.6 : 2.2;
+        if (maxSnow > minReq && maxSnow > bestScore) {
           bestScore = maxSnow;
           best = s;
         }
@@ -626,7 +750,7 @@ export class SnowDriftElement extends BaseElement {
           peakIdx = b;
         }
       }
-      if (peakVal > 2.2) {
+      if (peakVal > (surf.shape === "text" ? 1.5 : 2.0)) {
         this._runAvalancheOnSurface(surf, peakIdx);
         triggered++;
       }
@@ -872,20 +996,30 @@ export class SnowDriftElement extends BaseElement {
     );
 
     if (this._cssVarsEnabled && typeof document !== "undefined") {
-      document.documentElement.style.setProperty(
-        "--snow-wind",
-        this._windCurrent.toFixed(3)
-      );
+      const windStr = this._windCurrent.toFixed(3);
+      if (windStr !== this._lastCssWind) {
+        this._lastCssWind = windStr;
+        document.documentElement.style.setProperty("--snow-wind", windStr);
+      }
       for (let i = 0; i < list.length; i++) {
         const s = list[i];
         if (!s.el || s.shape === "text") continue;
         const maxSnow = this._surfaceMaxSnow(s);
-        const load = Math.min(1, maxSnow / Math.max(1, s.maxH));
-        s.el.style.setProperty("--snow-load", load.toFixed(3));
-        s.el.style.setProperty("--snow-drift-px", `${Math.round(maxSnow)}px`);
+        const loadStr = Math.min(1, maxSnow / Math.max(1, s.maxH)).toFixed(3);
+        const pxStr = `${Math.round(maxSnow)}px`;
+        if (s.el.__snowLastLoad !== loadStr) {
+          s.el.style.setProperty("--snow-load", loadStr);
+          s.el.__snowLastLoad = loadStr;
+        }
+        if (s.el.__snowLastPx !== pxStr) {
+          s.el.style.setProperty("--snow-drift-px", pxStr);
+          s.el.__snowLastPx = pxStr;
+        }
         s.el.__snowCssTagged = true;
       }
     }
+
+    this._syncToggleAttributes();
   }
 
   // --- Internal Helpers ---
@@ -920,8 +1054,10 @@ export class SnowDriftElement extends BaseElement {
 
   get _buryEnabled() {
     const raw = (this.getAttribute("bury") || "blizzard").trim().toLowerCase();
-    if (raw === "true" || raw === "1" || raw === "always") return true;
-    if (raw === "false" || raw === "0" || raw === "never") return false;
+    if (raw === "true" || raw === "1" || raw === "always" || raw === "on") return true;
+    if (raw === "false" || raw === "0" || raw === "never" || raw === "off" || raw === "no") {
+      return false;
+    }
     return this._currentMode === "blizzard";
   }
 
@@ -934,9 +1070,19 @@ export class SnowDriftElement extends BaseElement {
   }
 
   get _thawMode() {
-    const raw = (this.getAttribute("thaw") || "off").trim().toLowerCase();
+    if (!this.hasAttribute("thaw")) return "off";
+    const raw = (this.getAttribute("thaw") ?? "").trim().toLowerCase();
     if (raw === "cursor") return "cursor";
-    if (raw === "ambient" || raw === "on" || raw === "true" || raw === "1") return "ambient";
+    if (
+      raw === "" ||
+      raw === "ambient" ||
+      raw === "on" ||
+      raw === "true" ||
+      raw === "1" ||
+      raw === "yes"
+    ) {
+      return "ambient";
+    }
     return "off";
   }
 
@@ -957,8 +1103,13 @@ export class SnowDriftElement extends BaseElement {
   }
 
   get _lightsEnabled() {
-    if (this.hasAttribute("light-sources")) return true;
-    return parseBoolAttr(this.getAttribute("lights"), false);
+    if (this.hasAttribute("lights")) {
+      return parseBoolAttr(this.getAttribute("lights"), false);
+    }
+    return (
+      this.hasAttribute("light-sources") &&
+      Boolean((this.getAttribute("light-sources") || "").trim())
+    );
   }
 
   get _almanacEnabled() {
@@ -1030,6 +1181,7 @@ export class SnowDriftElement extends BaseElement {
   }
 
   _clearCssVars() {
+    this._lastCssWind = "";
     if (typeof document !== "undefined") {
       document.documentElement.style.removeProperty("--snow-wind");
     }
@@ -1037,6 +1189,8 @@ export class SnowDriftElement extends BaseElement {
       if (el && el.__snowCssTagged && el.style) {
         el.style.removeProperty("--snow-load");
         el.style.removeProperty("--snow-drift-px");
+        el.__snowLastLoad = "";
+        el.__snowLastPx = "";
         el.__snowCssTagged = false;
       }
     }
@@ -1261,10 +1415,16 @@ export class SnowDriftElement extends BaseElement {
 
   _syncZIndex() {
     const z = parseInt(this.getAttribute("z-index") || "9990", 10);
-    this.style.setProperty("--snow-drift-z", String(Number.isFinite(z) ? z : 9990));
+    const baseZ = Number.isFinite(z) ? z : 9990;
+    this.style.setProperty("--snow-drift-z", String(baseZ));
+    this.style.setProperty("--snow-drift-dock-z", String(Math.max(10010, baseZ + 10)));
+    this.style.setProperty(
+      "--snow-drift-auto-menu-z",
+      String(Math.max(2147483000, baseZ + 30))
+    );
   }
 
-  _syncControlsVisibility() {
+  _syncControlsVisibility(allowClose = false) {
     if (!this._dockWrap) return;
     const raw = this.getAttribute("controls");
     const clean = raw !== null ? raw.trim().toLowerCase() : "false";
@@ -1283,7 +1443,7 @@ export class SnowDriftElement extends BaseElement {
     if (this._wheelBtn) {
       this._wheelBtn.setAttribute("data-hidden", String(clean === "pill"));
     }
-    if (!hasControls && this._radial && this._radial.isOpen) {
+    if (allowClose && !hasControls && this._radial && this._radial.isOpen) {
       this._radial.close();
     }
   }
@@ -1304,6 +1464,10 @@ export class SnowDriftElement extends BaseElement {
     }
 
     const attrMode = (this.getAttribute("mode") || "").trim().toLowerCase();
+    if (MODES.includes(attrMode) && attrMode !== "off") {
+      this._lastActiveMode = attrMode;
+    }
+
     if (saved && MODES.includes(saved)) {
       this._currentMode = saved;
     } else if (prefersReduced) {
@@ -1312,6 +1476,16 @@ export class SnowDriftElement extends BaseElement {
       this._currentMode = attrMode;
     } else {
       this._currentMode = "normal";
+    }
+
+    if (this._currentMode !== "off") {
+      this._lastActiveMode = this._currentMode;
+    }
+
+    if (this.hasAttribute("mode") && this.getAttribute("mode") !== this._currentMode) {
+      this._syncingInitMode = true;
+      this.setAttribute("mode", this._currentMode);
+      this._syncingInitMode = false;
     }
   }
 
@@ -1324,22 +1498,30 @@ export class SnowDriftElement extends BaseElement {
     this.seedDrifts(frac);
   }
 
-  _updateThemeState() {
+  _updateThemeState(force = false) {
     const explicit = (this.getAttribute("theme") || "auto").trim().toLowerCase();
+    let nextDark;
     if (explicit === "dark") {
-      this._isDark = true;
+      nextDark = true;
     } else if (explicit === "light") {
-      this._isDark = false;
+      nextDark = false;
     } else {
-      this._isDark = this._detectPageDark();
+      nextDark = this._detectPageDark();
     }
+    if (!force && nextDark === this._isDark && this._flakeAtlas) {
+      return;
+    }
+    this._isDark = nextDark;
     if (this._dockWrap) {
       this._dockWrap.setAttribute("data-light", String(!this._isDark));
+    }
+    this._flakeAtlas = buildFlakeSpriteAtlas(this._isDark);
+    if (this._frostEnabled && this._w > 0) {
+      this._frost.rebuild(this._w, this._h, this._isDark);
     }
     if (this._radial && this._radial.isOpen) {
       this._radial.syncUI();
     }
-    this._flakeAtlas = buildFlakeSpriteAtlas(this._isDark);
   }
 
   _detectPageDark() {
@@ -1374,71 +1556,73 @@ export class SnowDriftElement extends BaseElement {
     return true;
   }
 
-  _bindExternalToggles() {
-    this._unbindExternalToggles();
+  _getToggleSelectorString() {
     const selectors = ["[data-snow-drift-toggle]"];
     const custom = (this.getAttribute("toggle-selector") || "").trim();
     if (custom) selectors.push(custom);
+    return selectors.join(", ");
+  }
 
-    let els = [];
+  _matchToggleTarget(target) {
+    if (!target || typeof target.closest !== "function") return null;
     try {
-      els = document.querySelectorAll(selectors.join(", "));
-    } catch (_) {}
-
-    for (let i = 0; i < els.length; i++) {
-      const btn = els[i];
-      const onClick = (e) => {
-        e.preventDefault();
-        this.cycleMode();
-      };
-      const onKeyDown = (e) => {
-        if (btn.tagName !== "BUTTON" && (e.key === "Enter" || e.key === " ")) {
-          e.preventDefault();
-          this.cycleMode();
-        }
-      };
-      const onContextMenu = (e) => {
-        if (!btn.hasAttribute("data-snow-no-wheel")) {
-          e.preventDefault();
-          e.stopPropagation();
-          this.toggleMenu(btn);
-        }
-      };
-      btn.addEventListener("click", onClick);
-      btn.addEventListener("keydown", onKeyDown);
-      btn.addEventListener("contextmenu", onContextMenu);
-      this._boundExternalToggles.set(btn, { onClick, onKeyDown, onContextMenu });
-    }
-
-    let wheelEls = [];
-    try {
-      wheelEls = document.querySelectorAll("[data-snow-drift-wheel]");
-    } catch (_) {}
-    for (let w = 0; w < wheelEls.length; w++) {
-      const wBtn = wheelEls[w];
-      const onClick = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.toggleMenu(wBtn);
-      };
-      wBtn.addEventListener("click", onClick);
-      this._boundExternalWheels.set(wBtn, onClick);
+      return target.closest(this._getToggleSelectorString());
+    } catch (_) {
+      return target.closest("[data-snow-drift-toggle]");
     }
   }
 
-  _unbindExternalToggles() {
-    for (const [btn, handlers] of this._boundExternalToggles.entries()) {
-      btn.removeEventListener("click", handlers.onClick);
-      btn.removeEventListener("keydown", handlers.onKeyDown);
-      if (handlers.onContextMenu) {
-        btn.removeEventListener("contextmenu", handlers.onContextMenu);
-      }
+  _handleDocClick(e) {
+    const target = e.target;
+    if (!target || typeof target.closest !== "function") return;
+    const wheelBtn = target.closest("[data-snow-drift-wheel]");
+    if (wheelBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.toggleMenu(wheelBtn);
+      return;
     }
-    this._boundExternalToggles.clear();
-    for (const [wBtn, onClick] of this._boundExternalWheels.entries()) {
-      wBtn.removeEventListener("click", onClick);
+    const toggleBtn = this._matchToggleTarget(target);
+    if (toggleBtn) {
+      e.preventDefault();
+      this.cycleMode();
     }
-    this._boundExternalWheels.clear();
+  }
+
+  _handleDocKeyDown(e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const target = e.target;
+    if (!target || typeof target.closest !== "function") return;
+    const wheelBtn = target.closest("[data-snow-drift-wheel]");
+    if (wheelBtn && wheelBtn.tagName !== "BUTTON") {
+      e.preventDefault();
+      e.stopPropagation();
+      this.toggleMenu(wheelBtn);
+      return;
+    }
+    const toggleBtn = this._matchToggleTarget(target);
+    if (toggleBtn && toggleBtn.tagName !== "BUTTON") {
+      e.preventDefault();
+      this.cycleMode();
+    }
+  }
+
+  _handleDocContextMenu(e) {
+    const toggleBtn = this._matchToggleTarget(e.target);
+    if (toggleBtn && !toggleBtn.hasAttribute("data-snow-no-wheel")) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.toggleMenu(toggleBtn);
+    }
+  }
+
+  _queryToggleButtons() {
+    if (typeof document === "undefined") return [];
+    try {
+      return document.querySelectorAll(this._getToggleSelectorString());
+    } catch (_) {
+      return document.querySelectorAll("[data-snow-drift-toggle]");
+    }
   }
 
   _syncToggleAttributes() {
@@ -1452,12 +1636,20 @@ export class SnowDriftElement extends BaseElement {
       this._builtinBtn.setAttribute("data-snow-mode", this._currentMode);
     }
 
-    for (const btn of this._boundExternalToggles.keys()) {
-      btn.setAttribute("aria-pressed", String(active));
-      btn.setAttribute("data-snow-active", String(active));
-      btn.setAttribute("data-snow-mode", this._currentMode);
+    const toggleBtns = this._queryToggleButtons();
+    for (let i = 0; i < toggleBtns.length; i++) {
+      const btn = toggleBtns[i];
+      if (btn.getAttribute("aria-pressed") !== String(active)) {
+        btn.setAttribute("aria-pressed", String(active));
+      }
+      if (btn.getAttribute("data-snow-active") !== String(active)) {
+        btn.setAttribute("data-snow-active", String(active));
+      }
+      if (btn.getAttribute("data-snow-mode") !== this._currentMode) {
+        btn.setAttribute("data-snow-mode", this._currentMode);
+      }
       const labelTarget = btn.querySelector("[data-snow-drift-label]");
-      if (labelTarget) {
+      if (labelTarget && labelTarget.textContent !== label) {
         labelTarget.textContent = label;
       }
     }
@@ -1465,6 +1657,9 @@ export class SnowDriftElement extends BaseElement {
 
   _setModeInternal(nextMode, persist, emitEvent) {
     this._currentMode = nextMode;
+    if (nextMode !== "off") {
+      this._lastActiveMode = nextMode;
+    }
     if (this.getAttribute("mode") !== nextMode) {
       this.setAttribute("mode", nextMode);
     }
@@ -1824,13 +2019,16 @@ export class SnowDriftElement extends BaseElement {
       ctx.stroke();
     }
 
-    // Keep bound light-DOM toggle & wheel buttons peeking through a warm melted pocket if buried deep
-    const protectedBtns = [
-      ...this._boundExternalToggles.keys(),
-      ...this._boundExternalWheels.keys(),
-    ];
-    for (const btn of protectedBtns) {
-      if (!btn || btn.offsetParent === null) continue;
+    // Keep light-DOM toggle & wheel buttons (including position: fixed & SPA-mounted) peeking through a warm melted pocket
+    const toggleNodes = this._queryToggleButtons();
+    const wheelNodes =
+      typeof document !== "undefined"
+        ? document.querySelectorAll("[data-snow-drift-wheel]")
+        : [];
+    const protectedBtns = [...toggleNodes, ...wheelNodes];
+    for (let p = 0; p < protectedBtns.length; p++) {
+      const btn = protectedBtns[p];
+      if (!isElementRendered(btn)) continue;
       const tr = btn.getBoundingClientRect();
       if (tr.width < 16 || tr.height < 16) continue;
       const midBin = Math.max(
@@ -2903,6 +3101,9 @@ export class SnowDriftElement extends BaseElement {
     if (this._webglRequested) this._webgl.resize(this._w, this._h);
     if (this._frostEnabled) this._frost.rebuild(this._w, this._h, this._isDark);
     this.refresh();
+    if (this._radial && this._radial.isOpen) {
+      this._radial.reposition(true);
+    }
   }
 
   _handleVisibility() {

@@ -16,7 +16,7 @@ export function isInteractiveTarget(el) {
   if (!el || typeof el.closest !== "function") return false;
   return Boolean(
     el.closest(
-      'a, button, input, select, textarea, label, summary, details, pre, code, [role="button"], [contenteditable="true"], snow-drift'
+      'a, button, input, select, textarea, label, summary, details, pre, code, [role="button"], [contenteditable="true"], [data-snow-drift-wheel], [data-snow-drift-toggle], snow-drift'
     )
   );
 }
@@ -865,7 +865,12 @@ export class ChimneyManager {
 
     for (let i = 0; i < nodes.length && this.chimneys.length < 8; i++) {
       const el = nodes[i];
-      if (el.offsetParent === null) continue;
+      if (el.offsetParent === null) {
+        const cs = window.getComputedStyle(el);
+        if (cs.display === "none" || cs.visibility === "hidden" || cs.position !== "fixed") {
+          continue;
+        }
+      }
       const r = el.getBoundingClientRect();
       if (r.top < 16 || r.top > viewportH - 20 || r.right < 20 || r.left > viewportW - 20) {
         continue;

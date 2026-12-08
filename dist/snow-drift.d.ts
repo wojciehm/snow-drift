@@ -66,6 +66,7 @@ export declare class SnowDriftElement extends HTMLElement {
   readonly santaFlying: boolean;
 
   cycleMode(): SnowDriftMode;
+  wakeFromWheel(): void;
   clearDrifts(): void;
   seedDrifts(fraction?: number): void;
   triggerAvalanche(target?: HTMLElement | "all" | { all?: boolean }): number;

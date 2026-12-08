@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v2.0.7 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v2.0.8 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 
 // src/physics.js
 var BIN_PX = 5;
@@ -1761,7 +1761,12 @@ function collectDomLights(customSelector, viewportW, viewportH) {
   const out = [];
   for (let i = 0; i < nodes.length && out.length < 12; i++) {
     const el = nodes[i];
-    if (el.offsetParent === null) continue;
+    if (el.offsetParent === null) {
+      const cs = window.getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || cs.position !== "fixed") {
+        continue;
+      }
+    }
     const r = el.getBoundingClientRect();
     if (r.bottom < -40 || r.top > viewportH + 40 || r.right < -40 || r.left > viewportW + 40) {
       continue;
@@ -2027,7 +2032,7 @@ function isInteractiveTarget(el) {
   if (!el || typeof el.closest !== "function") return false;
   return Boolean(
     el.closest(
-      'a, button, input, select, textarea, label, summary, details, pre, code, [role="button"], [contenteditable="true"], snow-drift'
+      'a, button, input, select, textarea, label, summary, details, pre, code, [role="button"], [contenteditable="true"], [data-snow-drift-wheel], [data-snow-drift-toggle], snow-drift'
     )
   );
 }
@@ -2732,7 +2737,12 @@ var ChimneyManager = class {
     }
     for (let i = 0; i < nodes.length && this.chimneys.length < 8; i++) {
       const el = nodes[i];
-      if (el.offsetParent === null) continue;
+      if (el.offsetParent === null) {
+        const cs = window.getComputedStyle(el);
+        if (cs.display === "none" || cs.visibility === "hidden" || cs.position !== "fixed") {
+          continue;
+        }
+      }
       const r = el.getBoundingClientRect();
       if (r.top < 16 || r.top > viewportH - 20 || r.right < 20 || r.left > viewportW - 20) {
         continue;
@@ -3366,6 +3376,39 @@ var SECTORS = [
   { id: "world", label: "World", icon: "\u26C4" },
   { id: "lab", label: "Lab", icon: "\u{1F50A}" }
 ];
+var PRESET_MANAGED_ATTRS = [
+  "icicles",
+  "cornices",
+  "crust",
+  "frost",
+  "aurora",
+  "lights",
+  "light-sources",
+  "almanac",
+  "snowballs",
+  "birds",
+  "chimneys",
+  "parallax",
+  "xray",
+  "debug",
+  "css-vars",
+  "audio",
+  "gyro",
+  "haptics",
+  "max-floor-height",
+  "bury",
+  "scroll-physics",
+  "santa-speed",
+  "santa-gifts"
+];
+var SPEED_STEPS = [
+  { key: "chill", num: 0.4 },
+  { key: "cozy", num: 0.7 },
+  { key: "1", num: 1 },
+  { key: "fast", num: 2.5 },
+  { key: "turbo", num: 6.5 },
+  { key: "supersonic", num: 16 }
+];
 function polarToCartesian(cx, cy, r, angleDeg) {
   const rad = (angleDeg - 90) * Math.PI / 180;
   return {
@@ -3388,35 +3431,40 @@ function annularSectorPath(cx, cy, rInner, rOuter, startDeg, endDeg) {
   ].join(" ");
 }
 var RADIAL_MENU_CSS = `
-.sd-dock-wrap{position:fixed;z-index:calc(var(--snow-drift-z,9990) + 2);display:none;align-items:center;gap:4px;padding:3px;border-radius:999px;border:1px solid rgba(148,163,184,.26);background:rgba(15,23,42,.84);color:#e2e8f0;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 8px 24px rgba(2,6,23,.28);font:500 13px/1.2 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;user-select:none}
+*,*::before,*::after{box-sizing:border-box}
+.sd-dock-wrap{position:fixed;z-index:var(--snow-drift-dock-z,10010);display:none;align-items:center;gap:4px;padding:3px;border-radius:999px;border:1px solid rgba(148,163,184,.26);background:rgba(15,23,42,.84);color:#e2e8f0;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 8px 24px rgba(2,6,23,.28);font:500 13px/1.2 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;user-select:none;pointer-events:auto}
 .sd-dock-wrap[data-visible=true]{display:inline-flex}
 .sd-dock-wrap[data-pos=bottom-right]{right:24px;bottom:44px}
 .sd-dock-wrap[data-pos=bottom-left]{left:24px;bottom:44px}
 .sd-dock-wrap[data-pos=top-right]{right:24px;top:22px}
 .sd-dock-wrap[data-pos=top-left]{left:24px;top:22px}
 .sd-dock-wrap[data-light=true]{background:rgba(255,255,255,.9);color:#0f172a;border-color:rgba(100,116,139,.25);box-shadow:0 8px 24px rgba(15,23,42,.1)}
-.sd-toggle,.sd-wheel-trigger{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:5px 11px;border-radius:999px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;transition:background-color .16s ease,color .16s ease,transform .16s cubic-bezier(.23,1,.32,1)}
+.sd-toggle,.sd-wheel-trigger{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:5px 11px;border-radius:999px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;pointer-events:auto;transition:background-color .16s ease,color .16s ease,transform .16s cubic-bezier(.23,1,.32,1)}
 .sd-wheel-trigger{padding:5px 9px;border-left:1px solid rgba(148,163,184,.2);border-radius:0 999px 999px 0}
 .sd-wheel-trigger[data-hidden=true]{display:none}
 .sd-toggle:hover,.sd-wheel-trigger:hover{color:#38bdf8;background:rgba(56,189,248,.1)}
 .sd-dock-wrap[data-light=true] .sd-toggle:hover,.sd-dock-wrap[data-light=true] .sd-wheel-trigger:hover{color:#0284c7;background:rgba(2,132,199,.1)}
 .sd-toggle:active,.sd-wheel-trigger:active{transform:scale(.96)}
-.sd-toggle:focus-visible,.sd-wheel-trigger:focus-visible,.sd-chip:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+.sd-toggle:focus-visible,.sd-wheel-trigger:focus-visible,.sd-chip:focus-visible,.sd-hub-btn:focus-visible,.sd-close-x:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
 .sd-toggle svg,.sd-wheel-trigger svg{width:16px;height:16px;flex-shrink:0;opacity:.82}
 .sd-toggle[data-snow-active=true] svg{opacity:1;color:#38bdf8}
 .sd-dock-wrap[data-light=true] .sd-toggle[data-snow-active=true] svg{color:#0284c7}
 .sd-toggle[data-snow-mode=blizzard] svg{animation:sd-spin 3.2s linear infinite}
 @keyframes sd-spin{to{transform:rotate(360deg)}}
-.sd-radial-overlay{position:fixed;inset:0;z-index:var(--snow-drift-menu-z,10020);display:none;pointer-events:auto}
+.sd-radial-overlay{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;overflow:visible;z-index:var(--snow-drift-menu-z,var(--snow-drift-auto-menu-z,2147483000));display:none;pointer-events:auto}
 .sd-radial-overlay[data-open=true]{display:block}
-.sd-radial-panel{position:fixed;display:flex;flex-direction:column;align-items:center;gap:12px;max-height:calc(100vh - 28px);overflow-y:auto;transform:scale(.95);opacity:0;transition:transform .18s cubic-bezier(.23,1,.32,1),opacity .18s ease}
-.sd-radial-panel[data-dir=row]{flex-direction:row;align-items:center;overflow:visible}
-.sd-radial-panel[data-dir=row-reverse]{flex-direction:row-reverse;align-items:center;overflow:visible}
+.sd-radial-panel{position:fixed;display:flex;flex-direction:column;align-items:center;gap:12px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:visible;pointer-events:none;transform:scale(.95);opacity:0;transition:transform .18s cubic-bezier(.23,1,.32,1),opacity .18s ease}
+.sd-radial-panel[data-dir=row]{flex-direction:row;align-items:center}
+.sd-radial-panel[data-dir=row-reverse]{flex-direction:row-reverse;align-items:center}
+.sd-radial-panel[data-compact=true]{gap:8px}
 .sd-radial-overlay[data-open=true] .sd-radial-panel{transform:scale(1);opacity:1}
-.sd-wheel-box{position:relative;width:264px;height:264px;flex-shrink:0;border-radius:50%;background:radial-gradient(circle,rgba(15,23,42,.94) 0%,rgba(9,15,28,.97) 100%);border:1px solid rgba(148,179,214,.3);box-shadow:0 22px 54px rgba(2,6,23,.58);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.sd-wheel-box{position:relative;width:264px;height:264px;flex-shrink:0;border-radius:50%;background:radial-gradient(circle,rgba(15,23,42,.94) 0%,rgba(9,15,28,.97) 100%);border:1px solid rgba(148,179,214,.3);box-shadow:0 22px 54px rgba(2,6,23,.58);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);pointer-events:auto;cursor:pointer}
+.sd-radial-panel[data-compact=true] .sd-wheel-box{width:208px;height:208px}
 .sd-radial-overlay[data-light=true] .sd-wheel-box{background:radial-gradient(circle,rgba(255,255,255,.96) 0%,rgba(241,246,251,.98) 100%);border-color:rgba(30,58,95,.22);box-shadow:0 20px 48px rgba(15,23,42,.16)}
-.sd-wheel-svg{width:264px;height:264px;display:block;overflow:visible}
+.sd-wheel-svg{width:100%;height:100%;display:block;overflow:visible}
 .sd-sector{fill:rgba(30,41,59,.66);stroke:rgba(148,179,214,.22);stroke-width:1.2;cursor:pointer;transition:fill .15s ease,stroke .15s ease}
+.sd-sector:focus{outline:none}
+.sd-sector:focus-visible{stroke:#38bdf8;stroke-width:2.6;fill:rgba(56,189,248,.34)}
 .sd-radial-overlay[data-light=true] .sd-sector{fill:rgba(226,236,248,.75);stroke:rgba(30,58,95,.16)}
 .sd-sector:hover{fill:rgba(56,189,248,.22);stroke:rgba(56,189,248,.6)}
 .sd-sector[data-selected=true]{fill:rgba(56,189,248,.28);stroke:#38bdf8;stroke-width:1.8}
@@ -3428,19 +3476,35 @@ var RADIAL_MENU_CSS = `
 .sd-sector-dot[data-on=true]{fill:#38bdf8}
 .sd-radial-overlay[data-light=true] .sd-sector-dot[data-on=true]{fill:#0284c7}
 .sd-hub-btn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:88px;height:88px;border-radius:50%;border:1.5px solid rgba(56,189,248,.45);background:rgba(15,23,42,.95);color:#f1f5f9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer;font:600 11px/1.15 system-ui,-apple-system,sans-serif;box-shadow:0 4px 18px rgba(2,8,23,.4);transition:transform .15s ease,border-color .15s ease}
+.sd-radial-panel[data-compact=true] .sd-hub-btn{width:70px;height:70px;font-size:10px}
 .sd-radial-overlay[data-light=true] .sd-hub-btn{background:#ffffff;color:#0f172a;border-color:rgba(2,132,199,.45);box-shadow:0 4px 14px rgba(15,23,42,.1)}
 .sd-hub-btn:hover{border-color:#38bdf8;transform:translate(-50%,-50%) scale(1.03)}
 .sd-hub-sub{font-size:9.5px;font-weight:500;opacity:.72;text-transform:uppercase;letter-spacing:.04em}
-.sd-tray{width:296px;flex-shrink:0;padding:12px 14px;border-radius:14px;background:rgba(13,21,36,.95);border:1px solid rgba(148,179,214,.28);color:#e2e8f0;box-shadow:0 18px 42px rgba(2,6,23,.52);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font:500 12px/1.35 system-ui,-apple-system,sans-serif}
+.sd-tray{width:296px;max-width:calc(100vw - 24px);max-height:calc(100vh - 20px);overflow-y:auto;flex-shrink:0;padding:12px 14px;border-radius:14px;background:rgba(13,21,36,.95);border:1px solid rgba(148,179,214,.28);color:#e2e8f0;box-shadow:0 18px 42px rgba(2,6,23,.52);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font:500 12px/1.35 system-ui,-apple-system,sans-serif;pointer-events:auto}
+.sd-radial-panel[data-compact=true] .sd-tray{padding:9px 11px}
+.sd-radial-panel[data-compact=true][data-dir=row] .sd-tray,.sd-radial-panel[data-compact=true][data-dir=row-reverse] .sd-tray{width:min(252px,calc(100vw - 232px))}
 .sd-radial-overlay[data-light=true] .sd-tray{background:rgba(255,255,255,.95);color:#0f172a;border-color:rgba(30,58,95,.18);box-shadow:0 14px 34px rgba(15,23,42,.12)}
 .sd-tray-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)}
+.sd-radial-panel[data-compact=true] .sd-tray-head{margin-bottom:6px;padding-bottom:4px}
 .sd-tray-title{font-weight:700;font-size:12.5px;letter-spacing:-.01em;color:#38bdf8}
 .sd-radial-overlay[data-light=true] .sd-tray-title{color:#0284c7}
 .sd-close-x{border:0;background:transparent;color:inherit;opacity:.7;cursor:pointer;font-size:14px;padding:2px 6px;border-radius:6px}
 .sd-close-x:hover{opacity:1;background:rgba(148,163,184,.16)}
 .sd-presets{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
-.sd-grid{display:flex;flex-wrap:wrap;gap:6px}
-.sd-chip{display:inline-flex;align-items:center;gap:5px;min-height:29px;padding:4px 9px;border-radius:8px;border:1px solid rgba(148,163,184,.24);background:rgba(30,41,59,.55);color:inherit;font:600 11.5px/1.1 inherit;cursor:pointer;transition:border-color .14s ease,background-color .14s ease,color .14s ease}
+.sd-radial-panel[data-compact=true] .sd-presets{margin-bottom:6px;gap:4px}
+.sd-grid{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
+.sd-radial-panel:not([data-compact=true]) .sd-tray-body{min-height:99px}
+.sd-radial-panel[data-compact=true] .sd-grid{gap:4px}
+.sd-chip{display:inline-flex;align-items:center;gap:5px;min-height:29px;padding:4px 9px;border-radius:8px;border:1px solid rgba(148,163,184,.24);background:rgba(30,41,59,.55);color:inherit;font:600 11.5px/1.1 inherit;cursor:pointer;white-space:nowrap;transition:border-color .14s ease,background-color .14s ease,color .14s ease}
+.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=flakes]{min-width:118px;justify-content:center}
+.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=max-cap]{min-width:94px;justify-content:center}
+.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-speed]{min-width:136px;justify-content:center}
+.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-gifts]{min-width:98px;justify-content:center}
+.sd-radial-panel[data-compact=true] .sd-chip{min-height:25px;padding:3px 7px;font-size:10.5px}
+.sd-radial-panel[data-compact=true] .sd-chip[data-chip=flakes]{min-width:102px;justify-content:center}
+.sd-radial-panel[data-compact=true] .sd-chip[data-chip=max-cap]{min-width:82px;justify-content:center}
+.sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-speed]{min-width:116px;justify-content:center}
+.sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-gifts]{min-width:84px;justify-content:center}
 .sd-radial-overlay[data-light=true] .sd-chip{background:rgba(241,245,249,.9);border-color:rgba(100,116,139,.24)}
 .sd-chip:hover{border-color:#38bdf8}
 .sd-chip[aria-pressed=true]{background:rgba(56,189,248,.18);border-color:#38bdf8;color:#38bdf8}
@@ -3457,13 +3521,29 @@ var RadialWheelController = class {
     this.isOpen = false;
     this.overlay = null;
     this.panel = null;
+    this.wheelBoxEl = null;
+    this.hubSubEl = null;
     this.hubModeEl = null;
     this.trayTitleEl = null;
     this.trayBodyEl = null;
     this.sectorEls = /* @__PURE__ */ new Map();
     this.dotEls = /* @__PURE__ */ new Map();
+    this.presetBtns = [];
+    this._renderedSector = null;
+    this._batching = false;
+    this._activePreset = null;
+    this.openedFromDock = false;
+    this._lastSantaVal = null;
+    this._lastChimneysVal = null;
+    this._lockedLeft = null;
+    this._lockedTop = null;
     this._onKeyDown = (e) => {
       if (e.key === "Escape" && this.isOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === "function") {
+          e.stopImmediatePropagation();
+        }
         this.close();
       }
     };
@@ -3473,6 +3553,12 @@ var RadialWheelController = class {
     const overlay = document.createElement("div");
     overlay.className = "sd-radial-overlay";
     overlay.setAttribute("data-open", "false");
+    try {
+      if ("popover" in overlay) {
+        overlay.setAttribute("popover", "manual");
+      }
+    } catch (_) {
+    }
     const cx = 138;
     const cy = 138;
     const rInner = 49;
@@ -3511,10 +3597,10 @@ var RadialWheelController = class {
         </div>
         <div class="sd-tray" part="radial-tray">
           <div class="sd-presets">
-            <button type="button" class="sd-chip" data-preset="cozy">Cozy</button>
-            <button type="button" class="sd-chip" data-preset="wonderland">Wonderland \u2728</button>
-            <button type="button" class="sd-chip" data-preset="arctic">Arctic</button>
-            <button type="button" class="sd-chip" data-preset="minimal">Minimal</button>
+            <button type="button" class="sd-chip" data-preset="cozy" aria-pressed="false">Cozy</button>
+            <button type="button" class="sd-chip" data-preset="wonderland" aria-pressed="false">Wonderland \u2728</button>
+            <button type="button" class="sd-chip" data-preset="arctic" aria-pressed="false">Arctic</button>
+            <button type="button" class="sd-chip" data-preset="minimal" aria-pressed="false">Minimal</button>
           </div>
           <div class="sd-tray-head">
             <span class="sd-tray-title">Snow &amp; Engine</span>
@@ -3527,9 +3613,12 @@ var RadialWheelController = class {
     this.shadow.appendChild(overlay);
     this.overlay = overlay;
     this.panel = overlay.querySelector(".sd-radial-panel");
+    this.wheelBoxEl = overlay.querySelector(".sd-wheel-box");
+    this.hubSubEl = overlay.querySelector(".sd-hub-sub");
     this.hubModeEl = overlay.querySelector(".sd-hub-mode");
     this.trayTitleEl = overlay.querySelector(".sd-tray-title");
     this.trayBodyEl = overlay.querySelector(".sd-tray-body");
+    this.presetBtns = Array.from(overlay.querySelectorAll("[data-preset]"));
     overlay.querySelectorAll(".sd-sector").forEach((el) => {
       const id = el.getAttribute("data-sector");
       this.sectorEls.set(id, el);
@@ -3544,11 +3633,42 @@ var RadialWheelController = class {
         }
       });
     });
+    if (this.wheelBoxEl) {
+      this.wheelBoxEl.addEventListener("click", (e) => {
+        if (e.target && e.target.closest && e.target.closest(".sd-sector, .sd-hub-btn")) {
+          return;
+        }
+        const rect = this.wheelBoxEl.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const cxPx = rect.left + rect.width * 0.5;
+        const cyPx = rect.top + rect.height * 0.5;
+        const dx = e.clientX - cxPx;
+        const dy = e.clientY - cyPx;
+        const dist = Math.hypot(dx, dy);
+        const outerR = rect.width * 0.5;
+        if (dist > outerR + 1.5) {
+          e.stopPropagation();
+          this.close();
+          return;
+        }
+        e.stopPropagation();
+        const scale = rect.width / 264;
+        if (dist <= 44 * scale) {
+          this.host.cycleMode();
+          this.syncUI();
+          return;
+        }
+        const angleDeg = (Math.atan2(dy, dx) * 180 / Math.PI + 90 + 360) % 360;
+        const idx = Math.floor(angleDeg / (360 / SECTORS.length)) % SECTORS.length;
+        this.selectSector(SECTORS[idx].id);
+      });
+    }
     overlay.querySelectorAll(".sd-sector-dot").forEach((el) => {
       this.dotEls.set(el.getAttribute("data-dot"), el);
     });
     overlay.querySelector(".sd-hub-btn").addEventListener("click", (e) => {
       e.stopPropagation();
+      this._activePreset = null;
       this.host.cycleMode();
       this.syncUI();
     });
@@ -3556,15 +3676,33 @@ var RadialWheelController = class {
       e.stopPropagation();
       this.close();
     });
-    overlay.querySelectorAll("[data-preset]").forEach((btn) => {
+    this.presetBtns.forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         this.applyPreset(btn.getAttribute("data-preset"));
       });
     });
     overlay.addEventListener("click", (e) => {
-      if (e.target === overlay) this.close();
+      if (e.target === overlay || e.target === this.panel) {
+        this.close();
+      }
     });
+  }
+  onExternalAttrMutated() {
+    if (!this._batching) {
+      this._activePreset = null;
+    }
+  }
+  rebindIfConnected() {
+    if (!this.isOpen || !this.overlay || typeof window === "undefined") return;
+    window.removeEventListener("keydown", this._onKeyDown, true);
+    window.addEventListener("keydown", this._onKeyDown, true);
+    if (typeof this.overlay.showPopover === "function") {
+      try {
+        this.overlay.showPopover();
+      } catch (_) {
+      }
+    }
   }
   toggle(anchorEl) {
     if (this.isOpen) this.close();
@@ -3574,168 +3712,253 @@ var RadialWheelController = class {
     if (!this.overlay) this.mount();
     if (!this.overlay) return;
     this.isOpen = true;
-    this._anchorEl = anchorEl || this.shadow && this.shadow.querySelector('.sd-dock-wrap[data-visible="true"]') || null;
+    const builtinDock = this.shadow && this.shadow.querySelector('.sd-dock-wrap[data-visible="true"]');
+    this._anchorEl = anchorEl || builtinDock || null;
+    this.openedFromDock = Boolean(
+      this._anchorEl && this._anchorEl.classList && this._anchorEl.classList.contains("sd-dock-wrap")
+    );
     this.overlay.setAttribute("data-light", String(!this.host.isDark));
     this.overlay.setAttribute("data-open", "true");
-    window.addEventListener("keydown", this._onKeyDown);
-    this.selectSector(this.selectedSector);
+    if (typeof this.overlay.showPopover === "function") {
+      try {
+        this.overlay.showPopover();
+      } catch (_) {
+      }
+    }
+    window.removeEventListener("keydown", this._onKeyDown, true);
+    window.addEventListener("keydown", this._onKeyDown, true);
+    this._lockedLeft = null;
+    this._lockedTop = null;
+    this.selectSector(this.selectedSector, true);
+  }
+  reposition(forceAnchorRecalc = false) {
+    if (forceAnchorRecalc) {
+      this._lockedLeft = null;
+      this._lockedTop = null;
+    }
+    this._positionPanel();
   }
   _positionPanel() {
     if (!this.overlay || !this.panel || !this.isOpen) return;
     const docEl = document.documentElement;
     const vw = docEl && docEl.clientWidth || window.innerWidth || 1280;
     const vh = docEl && docEl.clientHeight || window.innerHeight || 720;
-    let anchorRect = null;
-    if (this._anchorEl && typeof this._anchorEl.getBoundingClientRect === "function") {
-      const r = this._anchorEl.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) anchorRect = r;
-    }
-    const isRightHalf = anchorRect ? anchorRect.left + anchorRect.width * 0.5 > vw * 0.5 : true;
-    const isBottomHalf = anchorRect ? anchorRect.top + anchorRect.height * 0.5 > vh * 0.52 : true;
-    if (vw >= 640) {
-      this.panel.setAttribute("data-dir", isRightHalf ? "row-reverse" : "row");
+    const isCompact = vw < 350 || vh < 300 || vw < 640 && vh < 500;
+    this.panel.setAttribute("data-compact", String(isCompact));
+    const useRow = vw >= 640 || vh < 500 && vw >= 460;
+    const margin = vw < 360 || vh < 380 ? 8 : 16;
+    if (this._lockedLeft === null || this._lockedTop === null) {
+      let anchorRect = null;
+      if (this._anchorEl && typeof this._anchorEl.getBoundingClientRect === "function") {
+        const r = this._anchorEl.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw) {
+          anchorRect = r;
+        }
+      }
+      const isRightHalf = anchorRect ? anchorRect.left + anchorRect.width * 0.5 > vw * 0.5 : true;
+      const isBottomHalf = anchorRect ? anchorRect.top + anchorRect.height * 0.5 > vh * 0.52 : true;
+      if (useRow) {
+        this.panel.setAttribute("data-dir", isRightHalf ? "row-reverse" : "row");
+      } else {
+        this.panel.setAttribute("data-dir", "column");
+      }
+      const panelW = this.panel.offsetWidth || (useRow ? isCompact ? 468 : 572 : 296);
+      const panelH = this.panel.offsetHeight || (useRow ? isCompact ? 216 : 270 : 480);
+      let left = vw - panelW - Math.max(margin, 12);
+      let top = vh - panelH - 96;
+      if (anchorRect) {
+        left = isRightHalf ? anchorRect.right - panelW : anchorRect.left;
+        top = isBottomHalf ? anchorRect.top - panelH - 14 : anchorRect.bottom + 12;
+      }
+      left = Math.max(margin, Math.min(vw - panelW - margin, left));
+      top = Math.max(margin, Math.min(vh - panelH - margin, top));
+      this._lockedLeft = Math.round(left);
+      this._lockedTop = Math.round(top);
     } else {
-      this.panel.setAttribute("data-dir", "column");
+      const panelW = this.panel.offsetWidth || 296;
+      const panelH = this.panel.offsetHeight || 270;
+      this._lockedLeft = Math.round(
+        Math.max(margin, Math.min(vw - panelW - margin, this._lockedLeft))
+      );
+      this._lockedTop = Math.round(
+        Math.max(margin, Math.min(vh - panelH - margin, this._lockedTop))
+      );
     }
-    const panelW = this.panel.offsetWidth || (vw >= 640 ? 572 : 296);
-    const panelH = this.panel.offsetHeight || (vw >= 640 ? 270 : 480);
-    let left = vw - panelW - 20;
-    let top = vh - panelH - 96;
-    if (anchorRect) {
-      left = isRightHalf ? anchorRect.right - panelW : anchorRect.left;
-      top = isBottomHalf ? anchorRect.top - panelH - 14 : anchorRect.bottom + 12;
-    }
-    left = Math.max(16, Math.min(vw - panelW - 16, left));
-    top = Math.max(16, Math.min(vh - panelH - 16, top));
-    this.panel.style.left = `${Math.round(left)}px`;
-    this.panel.style.top = `${Math.round(top)}px`;
+    this.panel.style.left = `${this._lockedLeft}px`;
+    this.panel.style.top = `${this._lockedTop}px`;
   }
   close() {
     if (!this.overlay) return;
     this.isOpen = false;
     this.overlay.setAttribute("data-open", "false");
-    window.removeEventListener("keydown", this._onKeyDown);
+    if (typeof this.overlay.hidePopover === "function") {
+      try {
+        this.overlay.hidePopover();
+      } catch (_) {
+      }
+    }
+    window.removeEventListener("keydown", this._onKeyDown, true);
   }
   destroy() {
-    window.removeEventListener("keydown", this._onKeyDown);
+    window.removeEventListener("keydown", this._onKeyDown, true);
   }
   applyPreset(preset) {
+    if (!["minimal", "cozy", "wonderland", "arctic"].includes(preset)) return;
     const h = this.host;
-    if (preset === "minimal") {
-      h.mode = "normal";
-      h.setAttribute("flake-style", "dots");
-      for (const a of [
-        "icicles",
-        "cornices",
-        "crust",
-        "frost",
-        "aurora",
-        "lights",
-        "light-sources",
-        "almanac",
-        "snowballs",
-        "birds",
-        "chimneys",
-        "parallax",
-        "xray",
-        "debug",
-        "css-vars",
-        "audio",
-        "gyro"
-      ]) {
+    this._batching = true;
+    try {
+      for (const a of PRESET_MANAGED_ATTRS) {
         h.removeAttribute(a);
       }
       h.setAttribute("thaw", "off");
       h.setAttribute("santa", "off");
       h.setAttribute("renderer", "2d");
-    } else if (preset === "cozy") {
-      h.mode = "normal";
-      h.setAttribute("flake-style", "mixed");
-      h.setAttribute("icicles", "true");
-      h.setAttribute("crust", "true");
-      h.setAttribute("birds", "true");
-      h.setAttribute("almanac", "true");
-      h.setAttribute("scroll-physics", "true");
-      h.setAttribute("bury", "off");
-      h.setAttribute("thaw", "off");
-      h.setAttribute("santa", "off");
-      h.removeAttribute("aurora");
-      h.removeAttribute("frost");
-      h.removeAttribute("xray");
-    } else if (preset === "wonderland") {
-      h.mode = "normal";
-      h.setAttribute("flake-style", "mixed");
-      h.setAttribute("icicles", "true");
-      h.setAttribute("cornices", "true");
-      h.setAttribute("crust", "true");
-      h.setAttribute("aurora", "true");
-      h.setAttribute("frost", "true");
-      h.setAttribute("lights", "true");
-      h.setAttribute("almanac", "true");
-      h.setAttribute("birds", "true");
-      h.setAttribute("chimneys", "true");
-      h.setAttribute("snowballs", "true");
-      h.setAttribute("santa", "on");
-      h.setAttribute("santa-gifts", "normal");
-      h.setAttribute("thaw", "off");
-      h.removeAttribute("xray");
-      h.flySanta({ wake: true });
-    } else if (preset === "arctic") {
-      h.mode = "blizzard";
-      h.setAttribute("flake-style", "crystals");
-      h.setAttribute("renderer", "webgl");
-      h.setAttribute("icicles", "true");
-      h.setAttribute("cornices", "true");
-      h.setAttribute("frost", "true");
-      h.setAttribute("bury", "blizzard");
-      h.setAttribute("max-floor-height", "75vh");
-      h.setAttribute("scroll-physics", "true");
-      h.setAttribute("thaw", "off");
+      if (preset === "minimal") {
+        h.mode = "normal";
+        h.setAttribute("flake-style", "dots");
+      } else if (preset === "cozy") {
+        h.mode = "normal";
+        h.setAttribute("flake-style", "mixed");
+        h.setAttribute("icicles", "true");
+        h.setAttribute("crust", "true");
+        h.setAttribute("birds", "true");
+        h.setAttribute("almanac", "true");
+        h.setAttribute("scroll-physics", "true");
+        h.setAttribute("bury", "off");
+      } else if (preset === "wonderland") {
+        h.mode = "normal";
+        h.setAttribute("flake-style", "mixed");
+        h.setAttribute("icicles", "true");
+        h.setAttribute("cornices", "true");
+        h.setAttribute("crust", "true");
+        h.setAttribute("aurora", "true");
+        h.setAttribute("frost", "true");
+        h.setAttribute("lights", "true");
+        h.setAttribute("almanac", "true");
+        h.setAttribute("birds", "true");
+        h.setAttribute("chimneys", "true");
+        h.setAttribute("snowballs", "true");
+        h.setAttribute("santa", "on");
+        h.setAttribute("santa-gifts", "normal");
+        h.flySanta({ wake: true });
+      } else if (preset === "arctic") {
+        h.mode = "blizzard";
+        h.setAttribute("flake-style", "crystals");
+        h.setAttribute("renderer", "webgl");
+        h.setAttribute("icicles", "true");
+        h.setAttribute("cornices", "true");
+        h.setAttribute("frost", "true");
+        h.setAttribute("bury", "blizzard");
+        h.setAttribute("max-floor-height", "75vh");
+        h.setAttribute("scroll-physics", "true");
+      }
+      this._activePreset = preset;
+    } finally {
+      this._batching = false;
     }
     this.syncUI();
   }
-  selectSector(id) {
+  selectSector(id, forceReposition = false) {
     this.selectedSector = id;
     for (const [secId, el] of this.sectorEls.entries()) {
       el.setAttribute("data-selected", String(secId === id));
     }
-    this.syncUI();
+    this.syncUI(forceReposition);
   }
   _isFlagOn(attr, defaultOn = false) {
+    if (!this.host.hasAttribute(attr)) return defaultOn;
     const raw = this.host.getAttribute(attr);
     if (raw === null) return defaultOn;
     const v = raw.trim().toLowerCase();
     if (v === "false" || v === "0" || v === "off" || v === "no") return false;
     return true;
   }
+  _normalizedThaw() {
+    if (!this.host.hasAttribute("thaw")) return "off";
+    const raw = (this.host.getAttribute("thaw") ?? "").trim().toLowerCase();
+    if (raw === "cursor") return "cursor";
+    if (raw === "" || raw === "ambient" || raw === "on" || raw === "true" || raw === "1" || raw === "yes") {
+      return "ambient";
+    }
+    return "off";
+  }
+  _isLightsOn() {
+    if (this.host.hasAttribute("lights")) return this._isFlagOn("lights");
+    return this.host.hasAttribute("light-sources") && Boolean((this.host.getAttribute("light-sources") || "").trim());
+  }
+  _isXrayOn() {
+    if (this.host.hasAttribute("xray") && !this._isFlagOn("xray")) {
+      return this._isFlagOn("debug");
+    }
+    return this._isFlagOn("xray") || this._isFlagOn("debug");
+  }
+  _isGyroOrHapticsOn() {
+    return this._isFlagOn("gyro") || this._isFlagOn("haptics");
+  }
+  _wakeIfPaused() {
+    if (!this.host.active && typeof this.host.wakeFromWheel === "function") {
+      this.host.wakeFromWheel();
+    }
+  }
   _toggleAttr(attr, defaultOn = false) {
+    this._activePreset = null;
     const next = !this._isFlagOn(attr, defaultOn);
+    if (next) this._wakeIfPaused();
     this.host.setAttribute(attr, String(next));
-    this.syncUI();
   }
   _cycleAttr(attr, values, currentFallback) {
+    this._activePreset = null;
+    this._wakeIfPaused();
     const cur = (this.host.getAttribute(attr) || currentFallback).trim().toLowerCase();
     const idx = values.indexOf(cur);
     const next = values[(idx + 1) % values.length];
     this.host.setAttribute(attr, next);
-    this.syncUI();
   }
-  syncUI() {
-    if (!this.overlay || !this.isOpen) return;
+  _cycleSantaSpeed() {
+    this._activePreset = null;
+    this._wakeIfPaused();
+    const raw = (this.host.getAttribute("santa-speed") || "1").trim().toLowerCase();
+    const alias = raw === "normal" ? "1" : raw === "slow" ? "chill" : raw;
+    const exactIdx = SPEED_STEPS.findIndex((s) => s.key === alias);
+    if (exactIdx !== -1) {
+      const next = SPEED_STEPS[(exactIdx + 1) % SPEED_STEPS.length].key;
+      this.host.setAttribute("santa-speed", next);
+      return;
+    }
+    const num = parseFloat(alias);
+    if (Number.isFinite(num)) {
+      const higher = SPEED_STEPS.find((s) => s.num > num + 0.01);
+      this.host.setAttribute("santa-speed", higher ? higher.key : SPEED_STEPS[0].key);
+      return;
+    }
+    this.host.setAttribute("santa-speed", "1");
+  }
+  syncUI(forceReposition = false) {
+    if (this._batching || !this.overlay || !this.isOpen) return;
     const h = this.host;
     this.overlay.setAttribute("data-light", String(!h.isDark));
     if (this.hubModeEl) {
       const m = h.mode;
       this.hubModeEl.textContent = m.charAt(0).toUpperCase() + m.slice(1);
     }
+    if (this.hubSubEl) {
+      this.hubSubEl.textContent = h.active ? "Mode" : "Paused";
+    }
+    for (let i = 0; i < this.presetBtns.length; i++) {
+      const btn = this.presetBtns[i];
+      btn.setAttribute(
+        "aria-pressed",
+        String(btn.getAttribute("data-preset") === this._activePreset)
+      );
+    }
     const dotState = {
       snow: h.active,
       ice: this._isFlagOn("icicles") || this._isFlagOn("cornices") || this._isFlagOn("crust") || this._isFlagOn("css-vars"),
-      thaw: (h.getAttribute("thaw") || "off") !== "off",
-      sky: this._isFlagOn("frost") || this._isFlagOn("aurora") || this._isFlagOn("lights") || this._isFlagOn("almanac"),
-      santa: (h.getAttribute("santa") || "off") !== "off" && h.hasAttribute("santa") || this._isFlagOn("chimneys"),
+      thaw: this._normalizedThaw() !== "off",
+      sky: this._isFlagOn("frost") || this._isFlagOn("aurora") || this._isLightsOn() || this._isFlagOn("almanac"),
+      santa: this._isFlagOn("santa") || this._isFlagOn("chimneys"),
       world: this._isFlagOn("snowballs") || this._isFlagOn("birds") || this._isFlagOn("chimneys"),
-      lab: this._isFlagOn("audio") || this._isFlagOn("xray") || this._isFlagOn("debug") || this._isFlagOn("gyro")
+      lab: this._isFlagOn("audio") || this._isXrayOn() || this._isGyroOrHapticsOn()
     };
     for (const [k, on] of Object.entries(dotState)) {
       const dot = this.dotEls.get(k);
@@ -3743,179 +3966,298 @@ var RadialWheelController = class {
     }
     this._renderSectorTray(this.selectedSector);
     this._positionPanel();
+    if (forceReposition) {
+      this._positionPanel();
+    }
   }
-  _renderSectorTray(sec) {
+  _buildSectorItems(sec) {
     const h = this.host;
-    const body = this.trayBodyEl;
-    if (!body) return;
-    body.innerHTML = "";
-    const addToggle = (label, isOn, onClick) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "sd-chip";
-      b.setAttribute("aria-pressed", String(Boolean(isOn)));
-      b.textContent = label;
-      b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        onClick();
-      });
-      body.appendChild(b);
+    const items = [];
+    const add = (key, label, isOn, onClick, minW = "") => {
+      items.push({ key, label, isOn: Boolean(isOn), onClick, minW });
     };
     if (sec === "snow") {
       this.trayTitleEl.textContent = "\u2744 Snowfall & Render Engine";
-      const fStyle = h.getAttribute("flake-style") || "mixed";
-      addToggle(
+      const fStyle = (h.getAttribute("flake-style") || "mixed").trim().toLowerCase();
+      add(
+        "flakes",
         `Flakes: ${fStyle}`,
         true,
-        () => this._cycleAttr("flake-style", ["mixed", "crystals", "soft", "dots"], "mixed")
+        () => this._cycleAttr("flake-style", ["mixed", "crystals", "soft", "dots"], "mixed"),
+        "118px"
       );
-      const rend = h.getAttribute("renderer") || "2d";
-      addToggle(`WebGL2 Storm`, rend === "webgl", () => {
-        h.setAttribute("renderer", rend === "webgl" ? "2d" : "webgl");
-        this.syncUI();
+      const rend = (h.getAttribute("renderer") || "2d").trim().toLowerCase();
+      add("webgl", "WebGL2 Storm", rend === "webgl", () => {
+        this._activePreset = null;
+        const next = rend === "webgl" ? "2d" : "webgl";
+        if (next === "webgl") this._wakeIfPaused();
+        h.setAttribute("renderer", next);
       });
-      addToggle(
+      add(
+        "parallax",
         "BG Parallax",
         this._isFlagOn("parallax"),
         () => this._toggleAttr("parallax")
       );
-      addToggle(
+      add(
+        "persist",
         "Page Persist",
         this._isFlagOn("persist"),
         () => this._toggleAttr("persist")
       );
     } else if (sec === "ice") {
       this.trayTitleEl.textContent = "\u{1F9CA} Ice, Cornices & Drift Physics";
-      addToggle(
+      add(
+        "icicles",
         "Icicles",
         this._isFlagOn("icicles"),
         () => this._toggleAttr("icicles")
       );
-      addToggle(
+      add(
+        "cornices",
         "Wind Cornices",
         this._isFlagOn("cornices"),
         () => this._toggleAttr("cornices")
       );
-      addToggle(
+      add(
+        "crust",
         "Ice Crust",
         this._isFlagOn("crust"),
         () => this._toggleAttr("crust")
       );
-      addToggle(
+      add(
+        "scroll",
         "Scroll Shake",
         this._isFlagOn("scroll-physics", true),
         () => this._toggleAttr("scroll-physics", true)
       );
-      addToggle(
+      add(
+        "css-vars",
         "CSS Card Sag",
         this._isFlagOn("css-vars"),
         () => this._toggleAttr("css-vars")
       );
-      const cap = h.getAttribute("max-floor-height") || "50vh";
-      addToggle(
+      const cap = (h.getAttribute("max-floor-height") || "50vh").trim();
+      add(
+        "max-cap",
         `Max: ${cap}`,
         true,
-        () => this._cycleAttr("max-floor-height", ["64px", "25vh", "50vh", "75vh", "100vh"], "50vh")
+        () => this._cycleAttr(
+          "max-floor-height",
+          ["64px", "25vh", "50vh", "75vh", "100vh"],
+          "50vh"
+        ),
+        "94px"
       );
     } else if (sec === "thaw") {
       this.trayTitleEl.textContent = "\u{1F525} Thaw & Warm Steam";
-      const cur = (h.getAttribute("thaw") || "off").toLowerCase();
-      addToggle("Thaw: Off", cur === "off", () => {
+      const cur = this._normalizedThaw();
+      add("thaw-off", "Thaw: Off", cur === "off", () => {
+        this._activePreset = null;
         h.setAttribute("thaw", "off");
-        this.syncUI();
       });
-      addToggle("Warm Cursor", cur === "cursor", () => {
-        h.setAttribute("thaw", "cursor");
-        this.syncUI();
+      add("thaw-cursor", "Warm Cursor", cur === "cursor", () => {
+        this._activePreset = null;
+        const next = cur === "cursor" ? "off" : "cursor";
+        if (next !== "off") this._wakeIfPaused();
+        h.setAttribute("thaw", next);
       });
-      addToggle("Full Ambient Melt", cur === "ambient", () => {
-        h.setAttribute("thaw", "ambient");
-        this.syncUI();
+      add("thaw-ambient", "Full Ambient Melt", cur === "ambient", () => {
+        this._activePreset = null;
+        const next = cur === "ambient" ? "off" : "ambient";
+        if (next !== "off") this._wakeIfPaused();
+        h.setAttribute("thaw", next);
       });
-      addToggle("Clear All Drifts", false, () => h.clearDrifts());
+      add("clear-drifts", "Clear All Drifts", false, () => h.clearDrifts());
     } else if (sec === "sky") {
       this.trayTitleEl.textContent = "\u{1F30C} Frost, Aurora & Winter Light";
-      addToggle(
+      add(
+        "frost",
         "Corner Frost",
         this._isFlagOn("frost"),
         () => this._toggleAttr("frost")
       );
-      addToggle(
+      add(
+        "aurora",
         "Aurora & Glints",
         this._isFlagOn("aurora"),
         () => this._toggleAttr("aurora")
       );
-      addToggle(
-        "Light Cones",
-        this._isFlagOn("lights"),
-        () => this._toggleAttr("lights")
-      );
-      addToggle(
+      const lightsOn = this._isLightsOn();
+      add("lights", "Light Cones", lightsOn, () => {
+        this._activePreset = null;
+        const next = !lightsOn;
+        if (next) this._wakeIfPaused();
+        h.setAttribute("lights", String(next));
+      });
+      add(
+        "almanac",
         "Dusk Almanac",
         this._isFlagOn("almanac"),
         () => this._toggleAttr("almanac")
       );
     } else if (sec === "santa") {
       this.trayTitleEl.textContent = "\u{1F385} Santa Sleigh, Gifts & Chimneys";
-      const sOn = h.hasAttribute("santa") && h.getAttribute("santa") !== "off";
-      addToggle("Auto Sleigh", sOn, () => {
-        h.setAttribute("santa", sOn ? "off" : "on");
-        this.syncUI();
+      const sOn = this._isFlagOn("santa");
+      const rawSanta = (h.getAttribute("santa") || "").trim();
+      if (sOn && rawSanta && !["off", "false", "0", "no"].includes(rawSanta.toLowerCase())) {
+        this._lastSantaVal = rawSanta;
+      }
+      add("auto-sleigh", "Auto Sleigh", sOn, () => {
+        this._activePreset = null;
+        if (sOn) {
+          h.setAttribute("santa", "off");
+        } else {
+          this._wakeIfPaused();
+          h.setAttribute("santa", this._lastSantaVal || "on");
+        }
       });
-      addToggle("Fly Now!", false, () => h.flySanta({ wake: true }));
-      const spd = h.getAttribute("santa-speed") || "1";
-      addToggle(
+      add("fly-now", "Fly Now!", false, () => h.flySanta({ wake: true }));
+      const spd = (h.getAttribute("santa-speed") || "1").trim();
+      add(
+        "santa-speed",
         `Speed: ${spd}`,
         true,
-        () => this._cycleAttr("santa-speed", ["chill", "1", "fast", "turbo", "supersonic"], "1")
+        () => this._cycleSantaSpeed(),
+        "136px"
       );
-      const gMode = h.getAttribute("santa-gifts") || "normal";
-      addToggle(
+      const gMode = (h.getAttribute("santa-gifts") || "normal").trim().toLowerCase();
+      add(
+        "santa-gifts",
         `Gifts: ${gMode}`,
         gMode !== "off",
-        () => this._cycleAttr("santa-gifts", ["normal", "rain", "rare", "off"], "normal")
+        () => this._cycleAttr("santa-gifts", ["normal", "rain", "rare", "off"], "normal"),
+        "98px"
       );
-      addToggle(
-        "Chimneys",
-        this._isFlagOn("chimneys"),
-        () => this._toggleAttr("chimneys")
-      );
+      const chimOn = this._isFlagOn("chimneys");
+      const rawChim = (h.getAttribute("chimneys") || "").trim();
+      if (chimOn && rawChim && !["true", "1", "yes", "on", "false", "0", "off", "no"].includes(rawChim.toLowerCase())) {
+        this._lastChimneysVal = rawChim;
+      }
+      add("chimneys", "Chimneys", chimOn, () => {
+        this._activePreset = null;
+        if (chimOn) {
+          h.setAttribute("chimneys", "false");
+        } else {
+          this._wakeIfPaused();
+          h.setAttribute("chimneys", this._lastChimneysVal || "true");
+        }
+      });
     } else if (sec === "world") {
       this.trayTitleEl.textContent = "\u26C4 Snowballs & Winter Birds";
-      addToggle(
+      add(
+        "snowballs",
         "Throw Snowballs",
         this._isFlagOn("snowballs"),
         () => this._toggleAttr("snowballs")
       );
-      addToggle(
+      add(
+        "birds",
         "Winter Birds",
         this._isFlagOn("birds"),
         () => this._toggleAttr("birds")
       );
-      addToggle("Pack Fresh Snow", false, () => h.seedDrifts(0.8));
-      addToggle("Trigger Avalanche", false, () => h.triggerAvalanche("all"));
+      add("pack-snow", "Pack Fresh Snow", false, () => {
+        this._wakeIfPaused();
+        h.seedDrifts(0.8);
+      });
+      add("avalanche", "Trigger Avalanche", false, () => {
+        this._wakeIfPaused();
+        let count = h.triggerAvalanche("all");
+        if (count === 0) {
+          h.seedDrifts(0.85);
+          h.triggerAvalanche("all");
+        }
+      });
     } else if (sec === "lab") {
       this.trayTitleEl.textContent = "\u{1F50A} Audio Synth, Mobile & X-Ray";
-      addToggle("Web Audio Synth", this._isFlagOn("audio"), () => {
-        this._toggleAttr("audio");
+      add(
+        "audio",
+        "Web Audio Synth",
+        this._isFlagOn("audio"),
+        () => this._toggleAttr("audio")
+      );
+      const gyroOn = this._isGyroOrHapticsOn();
+      add("gyro", "Mobile Gyro & Haptics", gyroOn, () => {
+        this._activePreset = null;
+        const next = !gyroOn;
+        if (next) this._wakeIfPaused();
+        this._batching = true;
+        try {
+          h.setAttribute("gyro", String(next));
+          if (h.hasAttribute("haptics")) {
+            h.setAttribute("haptics", String(next));
+          }
+        } finally {
+          this._batching = false;
+        }
+        this.syncUI();
       });
-      addToggle(
-        "Mobile Gyro & Haptics",
-        this._isFlagOn("gyro"),
-        () => this._toggleAttr("gyro")
-      );
-      addToggle(
-        "Physics X-Ray HUD",
-        this._isFlagOn("xray"),
-        () => this._toggleAttr("xray")
-      );
+      const xrayOn = this._isXrayOn();
+      add("xray", "Physics X-Ray HUD", xrayOn, () => {
+        this._activePreset = null;
+        const next = !xrayOn;
+        if (next) this._wakeIfPaused();
+        this._batching = true;
+        try {
+          h.setAttribute("xray", String(next));
+          if (!next && h.hasAttribute("debug")) {
+            h.setAttribute("debug", "false");
+          }
+        } finally {
+          this._batching = false;
+        }
+        this.syncUI();
+      });
     }
+    return items;
+  }
+  _renderSectorTray(sec) {
+    const body = this.trayBodyEl;
+    if (!body) return;
+    const items = this._buildSectorItems(sec);
+    if (this._renderedSector === sec && body.children.length === items.length) {
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const btn = body.children[i];
+        const pressedStr = String(item.isOn);
+        if (btn.getAttribute("aria-pressed") !== pressedStr) {
+          btn.setAttribute("aria-pressed", pressedStr);
+        }
+        if (btn.textContent !== item.label) {
+          btn.textContent = item.label;
+        }
+        btn.__sdClick = item.onClick;
+      }
+      return;
+    }
+    this._renderedSector = sec;
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "sd-chip";
+      b.setAttribute("data-chip", item.key);
+      b.setAttribute("aria-pressed", String(item.isOn));
+      b.textContent = item.label;
+      b.__sdClick = item.onClick;
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (typeof b.__sdClick === "function") {
+          b.__sdClick();
+        }
+      });
+      frag.appendChild(b);
+    }
+    body.replaceChildren(frag);
   }
 };
 
 // src/snow-drift.js
 var DEFAULT_STORAGE_KEY = "snow-drift-mode";
 var PERSIST_SESSION_KEY = "snow-drift-persist-v2";
+var PERSIST_PREF_KEY = "snow-drift-persist-enabled";
 var MAX_POOL = 360;
 var MAX_CHUNKS = 280;
 var MODE_LABELS = {
@@ -3937,18 +4279,76 @@ function parseNumAttr(val, fallback, min, max) {
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
 }
+var __colorProbeCtx = null;
 function parseRgbLuminance(cssColor) {
-  if (!cssColor || cssColor === "transparent") return null;
-  const m = cssColor.match(
-    /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,/\s]+([\d.]+))?\s*\)/i
+  if (!cssColor) return null;
+  const raw = String(cssColor).trim();
+  if (!raw || raw === "transparent" || raw === "rgba(0, 0, 0, 0)") return null;
+  const m = raw.match(
+    /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,/\s]+([\d.%]+))?\s*\)$/i
   );
-  if (!m) return null;
-  const alpha = m[4] !== void 0 ? parseFloat(m[4]) : 1;
-  if (alpha < 0.15) return null;
-  const r = parseFloat(m[1]);
-  const g = parseFloat(m[2]);
-  const b = parseFloat(m[3]);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (m) {
+    let alpha = 1;
+    if (m[4] !== void 0) {
+      alpha = m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    }
+    if (alpha < 0.15) return null;
+    const r = parseFloat(m[1]);
+    const g = parseFloat(m[2]);
+    const b = parseFloat(m[3]);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  const okMatch = raw.match(
+    /^ok(?:lch|lab)\(\s*([\d.]+)(%?)\s+[-\d.%]+[\s,]+[-\d.degturnradgrad%]+(?:\s*\/\s*([\d.%]+))?\s*\)$/i
+  );
+  if (okMatch) {
+    let alpha = 1;
+    if (okMatch[3] !== void 0) {
+      alpha = okMatch[3].endsWith("%") ? parseFloat(okMatch[3]) / 100 : parseFloat(okMatch[3]);
+    }
+    if (alpha < 0.15) return null;
+    const lRaw = parseFloat(okMatch[1]);
+    const l01 = okMatch[2] === "%" ? lRaw / 100 : lRaw;
+    const y = Math.max(0, Math.min(1, l01 * l01 * l01));
+    return y * 255;
+  }
+  const labMatch = raw.match(
+    /^(?:lab|lch)\(\s*([\d.]+)%?\s+[-\d.%]+[\s,]+[-\d.degturnradgrad%]+(?:\s*\/\s*([\d.%]+))?\s*\)$/i
+  );
+  if (labMatch) {
+    let alpha = 1;
+    if (labMatch[2] !== void 0) {
+      alpha = labMatch[2].endsWith("%") ? parseFloat(labMatch[2]) / 100 : parseFloat(labMatch[2]);
+    }
+    if (alpha < 0.15) return null;
+    return Math.max(0, Math.min(255, parseFloat(labMatch[1]) / 100 * 255));
+  }
+  if (typeof document !== "undefined") {
+    try {
+      if (!__colorProbeCtx) {
+        const c = document.createElement("canvas");
+        c.width = 1;
+        c.height = 1;
+        __colorProbeCtx = c.getContext("2d", { willReadFrequently: true });
+      }
+      if (__colorProbeCtx) {
+        __colorProbeCtx.clearRect(0, 0, 1, 1);
+        __colorProbeCtx.fillStyle = raw;
+        __colorProbeCtx.fillRect(0, 0, 1, 1);
+        const px = __colorProbeCtx.getImageData(0, 0, 1, 1).data;
+        if (px[3] < 38) return null;
+        return 0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2];
+      }
+    } catch (_) {
+    }
+  }
+  return null;
+}
+function isElementRendered(el) {
+  if (!el || typeof window === "undefined") return false;
+  if (el.offsetParent !== null) return true;
+  const cs = window.getComputedStyle(el);
+  return cs.display !== "none" && cs.visibility !== "hidden" && cs.position === "fixed";
 }
 function detectFixedOrSticky(el) {
   let cur = el;
@@ -4061,9 +4461,11 @@ var SnowDriftElement = class extends BaseElement {
     this._gustFramesLeft = 0;
     this._nextGustFrame = 240;
     this._currentMode = "normal";
+    this._lastActiveMode = "normal";
     this._isDark = true;
-    this._boundExternalToggles = /* @__PURE__ */ new Map();
-    this._boundExternalWheels = /* @__PURE__ */ new Map();
+    this._lastCssWind = "";
+    this._syncingInitMode = false;
+    this._syncingPersistAttr = false;
     this._themeObserver = null;
     this._connected = false;
     this._didPreseed = false;
@@ -4078,6 +4480,9 @@ var SnowDriftElement = class extends BaseElement {
     this._onPageHide = this._handlePageHide.bind(this);
     this._onDeviceOrientation = this._handleDeviceOrientation.bind(this);
     this._onDeviceMotion = this._handleDeviceMotion.bind(this);
+    this._onDocClick = this._handleDocClick.bind(this);
+    this._onDocKeyDown = this._handleDocKeyDown.bind(this);
+    this._onDocContextMenu = this._handleDocContextMenu.bind(this);
     this._tickBound = this._tick.bind(this);
     this._renderShadowDOM();
   }
@@ -4111,13 +4516,26 @@ var SnowDriftElement = class extends BaseElement {
   connectedCallback() {
     if (typeof window === "undefined" || !this._ctx) return;
     this._connected = true;
+    if (!this.hasAttribute("persist") && typeof sessionStorage !== "undefined") {
+      try {
+        if (sessionStorage.getItem(PERSIST_PREF_KEY) === "true") {
+          this._syncingPersistAttr = true;
+          this.setAttribute("persist", "true");
+          this._syncingPersistAttr = false;
+        }
+      } catch (_) {
+      }
+    }
     this._syncZIndex();
-    this._syncControlsVisibility();
+    this._syncControlsVisibility(false);
     this._resolveInitialMode();
-    this._updateThemeState();
-    this._bindExternalToggles();
+    this._updateThemeState(true);
+    this._syncToggleAttributes();
     this._audio.setEnabled(this._audioEnabled);
     this._syncGyroListeners();
+    if (this._radial) {
+      this._radial.rebindIfConnected();
+    }
     window.addEventListener("scroll", this._onScroll, { passive: true });
     window.addEventListener("pointermove", this._onPointerMove, { passive: true });
     window.addEventListener("pointerdown", this._onPointerDown, { passive: true });
@@ -4126,6 +4544,9 @@ var SnowDriftElement = class extends BaseElement {
     window.addEventListener("resize", this._onResize, { passive: true });
     window.addEventListener("pagehide", this._onPageHide);
     document.addEventListener("visibilitychange", this._onVisibility);
+    document.addEventListener("click", this._onDocClick);
+    document.addEventListener("keydown", this._onDocKeyDown);
+    document.addEventListener("contextmenu", this._onDocContextMenu);
     if (typeof MutationObserver !== "undefined") {
       this._themeObserver = new MutationObserver(() => this._updateThemeState());
       this._themeObserver.observe(document.documentElement, {
@@ -4190,6 +4611,9 @@ var SnowDriftElement = class extends BaseElement {
     window.removeEventListener("resize", this._onResize);
     window.removeEventListener("pagehide", this._onPageHide);
     document.removeEventListener("visibilitychange", this._onVisibility);
+    document.removeEventListener("click", this._onDocClick);
+    document.removeEventListener("keydown", this._onDocKeyDown);
+    document.removeEventListener("contextmenu", this._onDocContextMenu);
     this._syncGyroListeners();
     if (this._themeObserver) {
       this._themeObserver.disconnect();
@@ -4198,14 +4622,17 @@ var SnowDriftElement = class extends BaseElement {
     if (this._radial) this._radial.destroy();
     this._audio.destroy();
     this._clearCssVars();
-    this._unbindExternalToggles();
   }
   attributeChangedCallback(name, oldVal, newVal) {
     if (oldVal === newVal || !this._connected) return;
+    if (this._radial) this._radial.onExternalAttrMutated();
     switch (name) {
       case "mode":
-        if (newVal && MODES.includes(newVal) && newVal !== this._currentMode) {
-          this._setModeInternal(newVal, false, false);
+        if (!this._syncingInitMode && newVal) {
+          const cleanMode = newVal.trim().toLowerCase();
+          if (MODES.includes(cleanMode) && cleanMode !== this._currentMode) {
+            this._setModeInternal(cleanMode, false, false);
+          }
         }
         break;
       case "flake-style":
@@ -4215,15 +4642,29 @@ var SnowDriftElement = class extends BaseElement {
         this._syncZIndex();
         break;
       case "controls":
+        this._syncControlsVisibility(true);
+        break;
       case "controls-position":
-        this._syncControlsVisibility();
+        this._syncControlsVisibility(false);
+        if (this._radial && this._radial.isOpen && this._radial.openedFromDock) {
+          this._radial.reposition(true);
+        }
         break;
       case "toggle-selector":
-        this._bindExternalToggles();
         this._syncToggleAttributes();
         break;
       case "theme":
-        this._updateThemeState();
+        this._updateThemeState(true);
+        break;
+      case "persist":
+        if (!this._syncingPersistAttr && typeof sessionStorage !== "undefined") {
+          try {
+            const on = this._persistEnabled;
+            sessionStorage.setItem(PERSIST_PREF_KEY, String(on));
+            if (!on) sessionStorage.removeItem(PERSIST_SESSION_KEY);
+          } catch (_) {
+          }
+        }
         break;
       case "surfaces":
       case "text-surfaces":
@@ -4318,6 +4759,11 @@ var SnowDriftElement = class extends BaseElement {
     if (!this._radial.overlay) this._radial.mount();
     this._radial.applyPreset(presetName);
   }
+  wakeFromWheel() {
+    if (!this.active) {
+      this.mode = this._lastActiveMode || "normal";
+    }
+  }
   cycleMode() {
     const idx = MODES.indexOf(this._currentMode);
     const next = MODES[(idx + 1) % MODES.length];
@@ -4325,6 +4771,14 @@ var SnowDriftElement = class extends BaseElement {
     return next;
   }
   clearDrifts() {
+    this._didPreseed = true;
+    this._didRestorePersist = true;
+    if (typeof sessionStorage !== "undefined") {
+      try {
+        sessionStorage.removeItem(PERSIST_SESSION_KEY);
+      } catch (_) {
+      }
+    }
     this._bottomBins.fill(0);
     this._chunks.length = 0;
     this._santaDust.length = 0;
@@ -4364,7 +4818,7 @@ var SnowDriftElement = class extends BaseElement {
     else this.refresh();
     for (let i = 0; i < this._visibleSurfaces.length; i++) {
       const surf = this._visibleSurfaces[i];
-      const textScale = surf.shape === "text" ? 0.52 : 1;
+      const textScale = surf.shape === "text" ? 0.68 : 1;
       for (let b = surf.minBin; b <= surf.maxBin; b++) {
         const sf = slopeFactor(surf, b, BIN_PX);
         const wave = 0.78 + 0.22 * Math.sin(b * 0.28 + i * 1.7);
@@ -4393,16 +4847,19 @@ var SnowDriftElement = class extends BaseElement {
     this.refresh();
     let candidates = [];
     if (target === "all" || target && target.all === true) {
-      candidates = this._visibleSurfaces.filter((s) => this._surfaceMaxSnow(s) > 2.4);
+      candidates = this._visibleSurfaces.filter(
+        (s) => this._surfaceMaxSnow(s) > (s.shape === "text" ? 1.6 : 2.2)
+      );
     } else if (typeof HTMLElement !== "undefined" && target instanceof HTMLElement) {
       candidates = this._visibleSurfaces.filter((s) => s.el === target);
     } else {
       let best = null;
-      let bestScore = 2.4;
+      let bestScore = 1.6;
       for (let i = 0; i < this._visibleSurfaces.length; i++) {
         const s = this._visibleSurfaces[i];
         const maxSnow = this._surfaceMaxSnow(s);
-        if (maxSnow > bestScore) {
+        const minReq = s.shape === "text" ? 1.6 : 2.2;
+        if (maxSnow > minReq && maxSnow > bestScore) {
           bestScore = maxSnow;
           best = s;
         }
@@ -4419,7 +4876,7 @@ var SnowDriftElement = class extends BaseElement {
           peakIdx = b;
         }
       }
-      if (peakVal > 2.2) {
+      if (peakVal > (surf.shape === "text" ? 1.5 : 2)) {
         this._runAvalancheOnSurface(surf, peakIdx);
         triggered++;
       }
@@ -4617,20 +5074,29 @@ var SnowDriftElement = class extends BaseElement {
       this._h
     );
     if (this._cssVarsEnabled && typeof document !== "undefined") {
-      document.documentElement.style.setProperty(
-        "--snow-wind",
-        this._windCurrent.toFixed(3)
-      );
+      const windStr = this._windCurrent.toFixed(3);
+      if (windStr !== this._lastCssWind) {
+        this._lastCssWind = windStr;
+        document.documentElement.style.setProperty("--snow-wind", windStr);
+      }
       for (let i = 0; i < list.length; i++) {
         const s = list[i];
         if (!s.el || s.shape === "text") continue;
         const maxSnow = this._surfaceMaxSnow(s);
-        const load = Math.min(1, maxSnow / Math.max(1, s.maxH));
-        s.el.style.setProperty("--snow-load", load.toFixed(3));
-        s.el.style.setProperty("--snow-drift-px", `${Math.round(maxSnow)}px`);
+        const loadStr = Math.min(1, maxSnow / Math.max(1, s.maxH)).toFixed(3);
+        const pxStr = `${Math.round(maxSnow)}px`;
+        if (s.el.__snowLastLoad !== loadStr) {
+          s.el.style.setProperty("--snow-load", loadStr);
+          s.el.__snowLastLoad = loadStr;
+        }
+        if (s.el.__snowLastPx !== pxStr) {
+          s.el.style.setProperty("--snow-drift-px", pxStr);
+          s.el.__snowLastPx = pxStr;
+        }
         s.el.__snowCssTagged = true;
       }
     }
+    this._syncToggleAttributes();
   }
   // --- Internal Helpers ---
   get _floorEnabled() {
@@ -4657,8 +5123,10 @@ var SnowDriftElement = class extends BaseElement {
   }
   get _buryEnabled() {
     const raw = (this.getAttribute("bury") || "blizzard").trim().toLowerCase();
-    if (raw === "true" || raw === "1" || raw === "always") return true;
-    if (raw === "false" || raw === "0" || raw === "never") return false;
+    if (raw === "true" || raw === "1" || raw === "always" || raw === "on") return true;
+    if (raw === "false" || raw === "0" || raw === "never" || raw === "off" || raw === "no") {
+      return false;
+    }
     return this._currentMode === "blizzard";
   }
   get _flakeStyle() {
@@ -4668,9 +5136,12 @@ var SnowDriftElement = class extends BaseElement {
     return parseBoolAttr(this.getAttribute("icicles"), false);
   }
   get _thawMode() {
-    const raw = (this.getAttribute("thaw") || "off").trim().toLowerCase();
+    if (!this.hasAttribute("thaw")) return "off";
+    const raw = (this.getAttribute("thaw") ?? "").trim().toLowerCase();
     if (raw === "cursor") return "cursor";
-    if (raw === "ambient" || raw === "on" || raw === "true" || raw === "1") return "ambient";
+    if (raw === "" || raw === "ambient" || raw === "on" || raw === "true" || raw === "1" || raw === "yes") {
+      return "ambient";
+    }
     return "off";
   }
   get _cornicesEnabled() {
@@ -4686,8 +5157,10 @@ var SnowDriftElement = class extends BaseElement {
     return parseBoolAttr(this.getAttribute("aurora"), false);
   }
   get _lightsEnabled() {
-    if (this.hasAttribute("light-sources")) return true;
-    return parseBoolAttr(this.getAttribute("lights"), false);
+    if (this.hasAttribute("lights")) {
+      return parseBoolAttr(this.getAttribute("lights"), false);
+    }
+    return this.hasAttribute("light-sources") && Boolean((this.getAttribute("light-sources") || "").trim());
   }
   get _almanacEnabled() {
     return parseBoolAttr(this.getAttribute("almanac"), false);
@@ -4741,6 +5214,7 @@ var SnowDriftElement = class extends BaseElement {
     return parseBoolAttr(this.getAttribute("xray"), false) || parseBoolAttr(this.getAttribute("debug"), false);
   }
   _clearCssVars() {
+    this._lastCssWind = "";
     if (typeof document !== "undefined") {
       document.documentElement.style.removeProperty("--snow-wind");
     }
@@ -4748,6 +5222,8 @@ var SnowDriftElement = class extends BaseElement {
       if (el && el.__snowCssTagged && el.style) {
         el.style.removeProperty("--snow-load");
         el.style.removeProperty("--snow-drift-px");
+        el.__snowLastLoad = "";
+        el.__snowLastPx = "";
         el.__snowCssTagged = false;
       }
     }
@@ -4932,9 +5408,15 @@ var SnowDriftElement = class extends BaseElement {
   }
   _syncZIndex() {
     const z = parseInt(this.getAttribute("z-index") || "9990", 10);
-    this.style.setProperty("--snow-drift-z", String(Number.isFinite(z) ? z : 9990));
+    const baseZ = Number.isFinite(z) ? z : 9990;
+    this.style.setProperty("--snow-drift-z", String(baseZ));
+    this.style.setProperty("--snow-drift-dock-z", String(Math.max(10010, baseZ + 10)));
+    this.style.setProperty(
+      "--snow-drift-auto-menu-z",
+      String(Math.max(2147483e3, baseZ + 30))
+    );
   }
-  _syncControlsVisibility() {
+  _syncControlsVisibility(allowClose = false) {
     if (!this._dockWrap) return;
     const raw = this.getAttribute("controls");
     const clean = raw !== null ? raw.trim().toLowerCase() : "false";
@@ -4946,7 +5428,7 @@ var SnowDriftElement = class extends BaseElement {
     if (this._wheelBtn) {
       this._wheelBtn.setAttribute("data-hidden", String(clean === "pill"));
     }
-    if (!hasControls && this._radial && this._radial.isOpen) {
+    if (allowClose && !hasControls && this._radial && this._radial.isOpen) {
       this._radial.close();
     }
   }
@@ -4962,6 +5444,9 @@ var SnowDriftElement = class extends BaseElement {
       }
     }
     const attrMode = (this.getAttribute("mode") || "").trim().toLowerCase();
+    if (MODES.includes(attrMode) && attrMode !== "off") {
+      this._lastActiveMode = attrMode;
+    }
     if (saved && MODES.includes(saved)) {
       this._currentMode = saved;
     } else if (prefersReduced) {
@@ -4970,6 +5455,14 @@ var SnowDriftElement = class extends BaseElement {
       this._currentMode = attrMode;
     } else {
       this._currentMode = "normal";
+    }
+    if (this._currentMode !== "off") {
+      this._lastActiveMode = this._currentMode;
+    }
+    if (this.hasAttribute("mode") && this.getAttribute("mode") !== this._currentMode) {
+      this._syncingInitMode = true;
+      this.setAttribute("mode", this._currentMode);
+      this._syncingInitMode = false;
     }
   }
   _applyInitialPreseed() {
@@ -4980,22 +5473,30 @@ var SnowDriftElement = class extends BaseElement {
     const frac = raw.trim() === "" ? 0.55 : parseNumAttr(raw, 0.55, 0.05, 1);
     this.seedDrifts(frac);
   }
-  _updateThemeState() {
+  _updateThemeState(force = false) {
     const explicit = (this.getAttribute("theme") || "auto").trim().toLowerCase();
+    let nextDark;
     if (explicit === "dark") {
-      this._isDark = true;
+      nextDark = true;
     } else if (explicit === "light") {
-      this._isDark = false;
+      nextDark = false;
     } else {
-      this._isDark = this._detectPageDark();
+      nextDark = this._detectPageDark();
     }
+    if (!force && nextDark === this._isDark && this._flakeAtlas) {
+      return;
+    }
+    this._isDark = nextDark;
     if (this._dockWrap) {
       this._dockWrap.setAttribute("data-light", String(!this._isDark));
+    }
+    this._flakeAtlas = buildFlakeSpriteAtlas(this._isDark);
+    if (this._frostEnabled && this._w > 0) {
+      this._frost.rebuild(this._w, this._h, this._isDark);
     }
     if (this._radial && this._radial.isOpen) {
       this._radial.syncUI();
     }
-    this._flakeAtlas = buildFlakeSpriteAtlas(this._isDark);
   }
   _detectPageDark() {
     const docEl = document.documentElement;
@@ -5025,69 +5526,68 @@ var SnowDriftElement = class extends BaseElement {
     }
     return true;
   }
-  _bindExternalToggles() {
-    this._unbindExternalToggles();
+  _getToggleSelectorString() {
     const selectors = ["[data-snow-drift-toggle]"];
     const custom = (this.getAttribute("toggle-selector") || "").trim();
     if (custom) selectors.push(custom);
-    let els = [];
+    return selectors.join(", ");
+  }
+  _matchToggleTarget(target) {
+    if (!target || typeof target.closest !== "function") return null;
     try {
-      els = document.querySelectorAll(selectors.join(", "));
+      return target.closest(this._getToggleSelectorString());
     } catch (_) {
-    }
-    for (let i = 0; i < els.length; i++) {
-      const btn = els[i];
-      const onClick = (e) => {
-        e.preventDefault();
-        this.cycleMode();
-      };
-      const onKeyDown = (e) => {
-        if (btn.tagName !== "BUTTON" && (e.key === "Enter" || e.key === " ")) {
-          e.preventDefault();
-          this.cycleMode();
-        }
-      };
-      const onContextMenu = (e) => {
-        if (!btn.hasAttribute("data-snow-no-wheel")) {
-          e.preventDefault();
-          e.stopPropagation();
-          this.toggleMenu(btn);
-        }
-      };
-      btn.addEventListener("click", onClick);
-      btn.addEventListener("keydown", onKeyDown);
-      btn.addEventListener("contextmenu", onContextMenu);
-      this._boundExternalToggles.set(btn, { onClick, onKeyDown, onContextMenu });
-    }
-    let wheelEls = [];
-    try {
-      wheelEls = document.querySelectorAll("[data-snow-drift-wheel]");
-    } catch (_) {
-    }
-    for (let w = 0; w < wheelEls.length; w++) {
-      const wBtn = wheelEls[w];
-      const onClick = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.toggleMenu(wBtn);
-      };
-      wBtn.addEventListener("click", onClick);
-      this._boundExternalWheels.set(wBtn, onClick);
+      return target.closest("[data-snow-drift-toggle]");
     }
   }
-  _unbindExternalToggles() {
-    for (const [btn, handlers] of this._boundExternalToggles.entries()) {
-      btn.removeEventListener("click", handlers.onClick);
-      btn.removeEventListener("keydown", handlers.onKeyDown);
-      if (handlers.onContextMenu) {
-        btn.removeEventListener("contextmenu", handlers.onContextMenu);
-      }
+  _handleDocClick(e) {
+    const target = e.target;
+    if (!target || typeof target.closest !== "function") return;
+    const wheelBtn = target.closest("[data-snow-drift-wheel]");
+    if (wheelBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.toggleMenu(wheelBtn);
+      return;
     }
-    this._boundExternalToggles.clear();
-    for (const [wBtn, onClick] of this._boundExternalWheels.entries()) {
-      wBtn.removeEventListener("click", onClick);
+    const toggleBtn = this._matchToggleTarget(target);
+    if (toggleBtn) {
+      e.preventDefault();
+      this.cycleMode();
     }
-    this._boundExternalWheels.clear();
+  }
+  _handleDocKeyDown(e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const target = e.target;
+    if (!target || typeof target.closest !== "function") return;
+    const wheelBtn = target.closest("[data-snow-drift-wheel]");
+    if (wheelBtn && wheelBtn.tagName !== "BUTTON") {
+      e.preventDefault();
+      e.stopPropagation();
+      this.toggleMenu(wheelBtn);
+      return;
+    }
+    const toggleBtn = this._matchToggleTarget(target);
+    if (toggleBtn && toggleBtn.tagName !== "BUTTON") {
+      e.preventDefault();
+      this.cycleMode();
+    }
+  }
+  _handleDocContextMenu(e) {
+    const toggleBtn = this._matchToggleTarget(e.target);
+    if (toggleBtn && !toggleBtn.hasAttribute("data-snow-no-wheel")) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.toggleMenu(toggleBtn);
+    }
+  }
+  _queryToggleButtons() {
+    if (typeof document === "undefined") return [];
+    try {
+      return document.querySelectorAll(this._getToggleSelectorString());
+    } catch (_) {
+      return document.querySelectorAll("[data-snow-drift-toggle]");
+    }
   }
   _syncToggleAttributes() {
     const active = this.active;
@@ -5098,18 +5598,29 @@ var SnowDriftElement = class extends BaseElement {
       this._builtinBtn.setAttribute("data-snow-active", String(active));
       this._builtinBtn.setAttribute("data-snow-mode", this._currentMode);
     }
-    for (const btn of this._boundExternalToggles.keys()) {
-      btn.setAttribute("aria-pressed", String(active));
-      btn.setAttribute("data-snow-active", String(active));
-      btn.setAttribute("data-snow-mode", this._currentMode);
+    const toggleBtns = this._queryToggleButtons();
+    for (let i = 0; i < toggleBtns.length; i++) {
+      const btn = toggleBtns[i];
+      if (btn.getAttribute("aria-pressed") !== String(active)) {
+        btn.setAttribute("aria-pressed", String(active));
+      }
+      if (btn.getAttribute("data-snow-active") !== String(active)) {
+        btn.setAttribute("data-snow-active", String(active));
+      }
+      if (btn.getAttribute("data-snow-mode") !== this._currentMode) {
+        btn.setAttribute("data-snow-mode", this._currentMode);
+      }
       const labelTarget = btn.querySelector("[data-snow-drift-label]");
-      if (labelTarget) {
+      if (labelTarget && labelTarget.textContent !== label) {
         labelTarget.textContent = label;
       }
     }
   }
   _setModeInternal(nextMode, persist, emitEvent) {
     this._currentMode = nextMode;
+    if (nextMode !== "off") {
+      this._lastActiveMode = nextMode;
+    }
     if (this.getAttribute("mode") !== nextMode) {
       this.setAttribute("mode", nextMode);
     }
@@ -5411,12 +5922,12 @@ var SnowDriftElement = class extends BaseElement {
       ctx.lineWidth = 0.9;
       ctx.stroke();
     }
-    const protectedBtns = [
-      ...this._boundExternalToggles.keys(),
-      ...this._boundExternalWheels.keys()
-    ];
-    for (const btn of protectedBtns) {
-      if (!btn || btn.offsetParent === null) continue;
+    const toggleNodes = this._queryToggleButtons();
+    const wheelNodes = typeof document !== "undefined" ? document.querySelectorAll("[data-snow-drift-wheel]") : [];
+    const protectedBtns = [...toggleNodes, ...wheelNodes];
+    for (let p = 0; p < protectedBtns.length; p++) {
+      const btn = protectedBtns[p];
+      if (!isElementRendered(btn)) continue;
       const tr = btn.getBoundingClientRect();
       if (tr.width < 16 || tr.height < 16) continue;
       const midBin = Math.max(
@@ -6319,6 +6830,9 @@ var SnowDriftElement = class extends BaseElement {
     if (this._webglRequested) this._webgl.resize(this._w, this._h);
     if (this._frostEnabled) this._frost.rebuild(this._w, this._h, this._isDark);
     this.refresh();
+    if (this._radial && this._radial.isOpen) {
+      this._radial.reposition(true);
+    }
   }
   _handleVisibility() {
     if (document.hidden) {
@@ -6435,6 +6949,7 @@ export {
   defineSnowDrift,
   parseBorderRadiusPx,
   parseFloorHeightCap,
+  parseRgbLuminance,
   parseSantaInterval,
   parseSantaSpeed
 };

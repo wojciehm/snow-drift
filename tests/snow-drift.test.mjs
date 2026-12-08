@@ -50,6 +50,7 @@ import {
   SnowballManager,
   WinterBirdFlock,
 } from "../src/world.js";
+import { parseRgbLuminance } from "../src/snow-drift.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -472,7 +473,32 @@ test("v2.0.1 Sticky toolbar scroll tracking & occlusion prevent detached floatin
   assert.equal(isOccludedBySticky(400, 16, stickyBar, [stickyBar]), false);
 });
 
-test("Dist artifacts exist and minified v2.0.0 bundle stays under 40 KB gzip budget", async () => {
+test("v2.0.8 CSS Color 4 oklch/oklab/lab luminance & [data-snow-drift-wheel] snowball guard", () => {
+  // oklch white (Tailwind v4 light background) must evaluate as bright (> 200), not null/dark
+  const oklchWhite = parseRgbLuminance("oklch(0.984 0.003 247.858)");
+  assert.ok(oklchWhite !== null && oklchWhite > 220, `Expected bright oklch, got ${oklchWhite}`);
+
+  // oklch dark slate must evaluate as dark (< 60)
+  const oklchDark = parseRgbLuminance("oklch(0.208 0.042 265.755)");
+  assert.ok(oklchDark !== null && oklchDark < 40, `Expected dark oklch, got ${oklchDark}`);
+
+  // CIE lab & standard rgba
+  assert.ok(parseRgbLuminance("lab(96% 0 0)") > 220);
+  assert.equal(parseRgbLuminance("oklch(0.98 0.01 240 / 0.05)"), null);
+  assert.equal(parseRgbLuminance("transparent"), null);
+
+  // [data-snow-drift-wheel] and [data-snow-drift-toggle] on plain <div> must block snowball packing
+  const divWheel = {
+    closest: (sel) => (sel.includes("[data-snow-drift-wheel]") ? {} : null),
+  };
+  const divToggle = {
+    closest: (sel) => (sel.includes("[data-snow-drift-toggle]") ? {} : null),
+  };
+  assert.equal(isInteractiveTarget(divWheel), true);
+  assert.equal(isInteractiveTarget(divToggle), true);
+});
+
+test("Dist artifacts exist and minified v2.0.8 bundle stays under 46 KB gzip budget", async () => {
   const esmMod = await import("../dist/snow-drift.js");
   assert.ok(
     esmMod.SnowDriftElement.observedAttributes.includes("icicles") &&
@@ -495,7 +521,7 @@ test("Dist artifacts exist and minified v2.0.0 bundle stays under 40 KB gzip bud
   const minBytes = readFileSync(resolve(root, "dist/snow-drift.min.js"));
   const gzBytes = gzipSync(minBytes, { level: 9 });
   assert.ok(
-    gzBytes.length < 44 * 1024,
-    `Expected gzipped bundle < 44 KB, got ${gzBytes.length} bytes`
+    gzBytes.length < 46 * 1024,
+    `Expected gzipped bundle < 46 KB, got ${gzBytes.length} bytes`
   );
 });

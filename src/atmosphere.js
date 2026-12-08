@@ -169,7 +169,12 @@ export function collectDomLights(customSelector, viewportW, viewportH) {
   const out = [];
   for (let i = 0; i < nodes.length && out.length < 12; i++) {
     const el = nodes[i];
-    if (el.offsetParent === null) continue;
+    if (el.offsetParent === null) {
+      const cs = window.getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || cs.position !== "fixed") {
+        continue;
+      }
+    }
     const r = el.getBoundingClientRect();
     if (r.bottom < -40 || r.top > viewportH + 40 || r.right < -40 || r.left > viewportW + 40) {
       continue;

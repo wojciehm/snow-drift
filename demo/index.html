@@ -677,7 +677,7 @@
     controls="radial"
   ></snow-drift>
 
-  <script src="./snow-drift.min.js?v=07e0c19e"></script>
+  <script src="./snow-drift.min.js?v=300097f3"></script>
   <script>
     (function () {
       const snow = document.getElementById("demo-snow");
@@ -696,14 +696,17 @@
         });
       }
 
+      let userTouchedMode = false;
       modeBtns.forEach((btn) => {
         btn.addEventListener("click", () => {
+          userTouchedMode = true;
           snow.mode = btn.dataset.setMode;
           syncButtons(snow.mode);
         });
       });
 
       snow.addEventListener("snow-drift:change", (e) => {
+        userTouchedMode = true;
         syncButtons(e.detail.mode);
       });
 
@@ -815,55 +818,73 @@
         snippetEl.innerHTML = lines.join("\n");
       }
 
-      function syncSantaAttrs() {
-        snow.setAttribute("flake-style", selFlakeStyle.value);
-        snow.setAttribute("bury", selBury.value);
-        snow.setAttribute("max-floor-height", selMaxFloor.value);
-        snow.setAttribute("santa-reindeer", selReindeer.value);
-        snow.setAttribute("santa-elves", selElves.value);
-        snow.setAttribute("santa-speed", selSantaSpeed.value);
-        snow.setAttribute("santa-interval", selSantaInterval.value);
-        snow.setAttribute("santa", selSantaInterval.value === "manual" ? "off" : "on");
-        snow.setAttribute("santa-gifts", selSantaGifts.value);
-        snow.setAttribute("santa-message", inpSantaMsg.value);
-        renderLiveSnippet();
+      function syncSelectFromAttr(selectEl, attrName, fallback) {
+        const val = (snow.getAttribute(attrName) || fallback || "").trim();
+        if (!val) return;
+        const opt = Array.from(selectEl.options).find(
+          (o) => o.value.toLowerCase() === val.toLowerCase()
+        );
+        if (opt && selectEl.value !== opt.value) {
+          selectEl.value = opt.value;
+        }
       }
 
       function summonWithCurrentSettings() {
-        syncSantaAttrs();
         snow.flySanta({
           wake: true,
           reindeer: Number(selReindeer.value),
           elves: Number(selElves.value),
-          speed: selSantaSpeed.value,
-          gifts: selSantaGifts.value,
+          speed: snow.getAttribute("santa-speed") || selSantaSpeed.value,
+          gifts: snow.getAttribute("santa-gifts") || selSantaGifts.value,
           message: inpSantaMsg.value,
         });
         syncButtons(snow.mode);
       }
 
-      selFlakeStyle.addEventListener("change", syncSantaAttrs);
-      selBury.addEventListener("change", syncSantaAttrs);
-      selMaxFloor.addEventListener("change", syncSantaAttrs);
-      selReindeer.addEventListener("change", summonWithCurrentSettings);
-      selElves.addEventListener("change", summonWithCurrentSettings);
+      selFlakeStyle.addEventListener("change", () => {
+        snow.setAttribute("flake-style", selFlakeStyle.value);
+        renderLiveSnippet();
+      });
+      selBury.addEventListener("change", () => {
+        snow.setAttribute("bury", selBury.value);
+        renderLiveSnippet();
+      });
+      selMaxFloor.addEventListener("change", () => {
+        snow.setAttribute("max-floor-height", selMaxFloor.value);
+        renderLiveSnippet();
+      });
+      selReindeer.addEventListener("change", () => {
+        snow.setAttribute("santa-reindeer", selReindeer.value);
+        summonWithCurrentSettings();
+      });
+      selElves.addEventListener("change", () => {
+        snow.setAttribute("santa-elves", selElves.value);
+        summonWithCurrentSettings();
+      });
       selSantaSpeed.addEventListener("change", () => {
-        syncSantaAttrs();
+        snow.setAttribute("santa-speed", selSantaSpeed.value);
+        renderLiveSnippet();
         if (!snow.santaFlying) summonWithCurrentSettings();
       });
       selSantaInterval.addEventListener("change", () => {
-        syncSantaAttrs();
+        snow.setAttribute("santa-interval", selSantaInterval.value);
+        snow.setAttribute("santa", selSantaInterval.value === "manual" ? "off" : "on");
+        renderLiveSnippet();
         if (selSantaInterval.value === "nonstop" && !snow.santaFlying) {
           summonWithCurrentSettings();
         }
       });
       selSantaGifts.addEventListener("change", () => {
-        syncSantaAttrs();
+        snow.setAttribute("santa-gifts", selSantaGifts.value);
+        renderLiveSnippet();
         if (selSantaGifts.value !== "off") {
           snow.dropGift({ wake: true, count: selSantaGifts.value === "rain" ? 5 : 2 });
         }
       });
-      inpSantaMsg.addEventListener("input", syncSantaAttrs);
+      inpSantaMsg.addEventListener("input", () => {
+        snow.setAttribute("santa-message", inpSantaMsg.value);
+        renderLiveSnippet();
+      });
 
       btnSanta.addEventListener("click", summonWithCurrentSettings);
       btnDropGift.addEventListener("click", () => {
@@ -879,12 +900,22 @@
       function syncQuickPills() {
         const isOn = (attr) => {
           const v = snow.getAttribute(attr);
-          return v !== null && v !== "false" && v !== "off" && v !== "0";
+          return v !== null && !["false", "off", "0", "no"].includes(v.trim().toLowerCase());
         };
+        syncSelectFromAttr(selFlakeStyle, "flake-style", "mixed");
+        syncSelectFromAttr(selBury, "bury", "blizzard");
+        syncSelectFromAttr(selMaxFloor, "max-floor-height", "50vh");
+        syncSelectFromAttr(selSantaSpeed, "santa-speed", "1");
+        syncSelectFromAttr(selSantaGifts, "santa-gifts", "normal");
+        if (!isOn("santa")) {
+          selSantaInterval.value = "manual";
+        } else {
+          syncSelectFromAttr(selSantaInterval, "santa-interval", "often");
+        }
         btnSnowballs.setAttribute("aria-pressed", String(isOn("snowballs")));
-        btnThaw.setAttribute("aria-pressed", String((snow.getAttribute("thaw") || "off") !== "off"));
+        btnThaw.setAttribute("aria-pressed", String((snow.getAttribute("thaw") || "off").toLowerCase() !== "off"));
         btnAudio.setAttribute("aria-pressed", String(isOn("audio")));
-        btnXray.setAttribute("aria-pressed", String(isOn("xray")));
+        btnXray.setAttribute("aria-pressed", String(isOn("xray") || isOn("debug")));
         syncButtons(snow.mode);
         renderLiveSnippet();
       }
@@ -953,7 +984,9 @@
         }, 250);
       } else {
         setTimeout(() => {
-          snow.flySanta({ wake: true, direction: "right" });
+          if (!userTouchedMode && snow.active) {
+            snow.flySanta({ wake: false, direction: "right" });
+          }
         }, 900);
       }
     })();
