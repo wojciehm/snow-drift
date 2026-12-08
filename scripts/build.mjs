@@ -52,10 +52,15 @@ copyFileSync(resolve(root, "llms.txt"), resolve(demoDir, "llms.txt"));
 const minBuf = readFileSync(resolve(distDir, "snow-drift.min.js"));
 const hash8 = createHash("sha256").update(minBuf).digest("hex").slice(0, 8);
 const demoHtmlPath = resolve(demoDir, "index.html");
-const demoHtml = readFileSync(demoHtmlPath, "utf8").replace(
-  /src="\.\/snow-drift\.min\.js(?:\?v=[^"]*)?"/,
-  `src="./snow-drift.min.js?v=${hash8}"`
-);
+const demoHtml = readFileSync(demoHtmlPath, "utf8")
+  .replace(
+    /src="\.\/snow-drift\.min\.js(?:\?v=[^"]*)?"/,
+    `src="./snow-drift.min.js?v=${hash8}"`
+  )
+  .replace(
+    /&lt;snow-drift&gt;\s*v\d+\.\d+\.\d+/,
+    `&lt;snow-drift&gt; v${pkg.version}`
+  );
 writeFileSync(demoHtmlPath, demoHtml, "utf8");
 
 const gzBuf = gzipSync(minBuf, { level: 9 });
