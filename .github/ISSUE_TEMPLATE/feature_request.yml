@@ -1,0 +1,33 @@
+name: ✨ New Winter Effect / Feature Proposal
+description: Propose a new winter physics behavior, 360° wheel option, preset, or framework helper
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Feature Area
+      options:
+        - "❄ Snowfall & Drift Physics (surfaces, text-surfaces, avalanches)"
+        - "🧊 Ice, Cornices & Thaw"
+        - "🌌 Sky, Aurora, Frost & Volumetric Lights"
+        - "🎅 Santa Convoy, Gifts, Chimneys & Winter Birds"
+        - "☸ 360° Radial Effects Wheel & Presets"
+        - "⚡ WebGL2 Shader, Web Audio Synth or Performance"
+        - "🧩 Framework / SSR / Agent Skill Integration"
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Feature Description & Use Case
+      description: Describe the visual/interactive effect or API ergonomics you would like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: api
+    attributes:
+      label: Proposed HTML Attribute or JS API (Optional)
+      placeholder: 'e.g. <snow-drift footprints="true"> or snow.triggerBlizzardGust()'

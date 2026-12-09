@@ -1,18 +1,65 @@
-# Contributing to `snow-drift`
+# Contributing to `@wojcieh/snow-drift`
 
-Contributions, bug reports, and physics improvements are welcome!
+Thank you for helping improve `<snow-drift>` — the zero-dependency interactive winter physics Web Component!
 
-## Design Principles
+---
 
-1. **Zero runtime dependencies:** `snow-drift` ships as a self-contained Web Component without external packages.
-2. **Small bundle budget:** Keep `dist/snow-drift.min.js` under `12 KB` gzipped (enforced by `npm test`).
-3. **Zero layout shift & SSR safety:** Importing `snow-drift` in Node.js (Next.js, Astro, SvelteKit, Nuxt) must never access `window` or `document` at module evaluation time.
-4. **Accessibility:** Always preserve `prefers-reduced-motion` support, keyboard operability on controls, and `aria-hidden="true"` on decorative canvas layers.
+## Development Setup
 
-## Workflow
+```bash
+git clone https://github.com/wojciehm/snow-drift.git
+cd snow-drift
+npm install
+npm test
+```
 
-1. Fork the repository and create a feature branch from `main`.
-2. Run `npm install` and make your changes in `src/physics.js` or `src/snow-drift.js`.
-3. Add or update unit tests in `tests/snow-drift.test.mjs`.
-4. Run `npm test` to rebuild `dist/` and verify all tests and bundle size checks pass.
-5. Open a Pull Request with a concise description of the change.
+- `npm run build` compiles ESM (`dist/snow-drift.js`), CommonJS (`dist/snow-drift.cjs`), minified IIFE (`dist/snow-drift.min.js`), TypeScript declarations (`dist/snow-drift.d.ts`), and syncs `demo/snow-drift.min.js`.
+- To test interactively in a browser, serve the repository root over any static HTTP server (e.g. `npx serve .`) and open `/demo/index.html`.
+
+---
+
+## Architecture Overview
+
+| Module | Responsibility |
+| :--- | :--- |
+| `src/snow-drift.js` | `<snow-drift>` Custom Element orchestrator, DOM surface scanner, lifecycle & event delegation |
+| `src/physics.js` | Pure 1D heightmap snowbank math, `border-radius` circular arcs, sticky scroll tracking & avalanches |
+| `src/radial-menu.js` | Shadow DOM 360° SVG Radial Effects Wheel, master presets & non-destructive chip reconciliation |
+| `src/flakes.js` | Procedural offscreen sprite atlas (`stellar`, `plate`, `sparkle`, `soft`, `dot`) |
+| `src/ice.js` | Dripping/shattering icicles, leeward wind cornices, specular ice crust & warm cursor/ambient thaw |
+| `src/atmosphere.js` | Aurora Borealis ribbons, Diamond Dust, volumetric `[data-snow-light]` cones, corner fern frost & Almanac |
+| `src/world.js` | Ballistic snowball packing/splatter, uncatchable winter birds & smoking `[data-snow-chimney]` targets |
+| `src/santa.js` | Procedural Santa sleigh convoy (`1..9` reindeer, `0..5` elves, Mach cone) & falling wrapped gifts |
+| `src/webgl-xray.js` | Optional WebGL2 GPU storm shader, depth-of-field parallax canvas & Physics X-Ray telemetry HUD |
+| `src/audio.js` | Zero-asset Web Audio synthesizer (pink-noise wind, snow crunch, gift chimes, bird chirps, sleigh bells) |
+| `src/snow-drift.d.ts` | Public TypeScript types, element interface & `CustomEvent` definitions |
+
+---
+
+## Engineering & Safety Invariants (Required for All PRs)
+
+1. **Zero runtime dependencies:**  
+   `dependencies` in `package.json` must remain empty. All physics, SVG UI, shaders, and audio synthesis are procedural vanilla JS/Web APIs.
+2. **Bundle size budget (`< 46 KB` gzipped):**  
+   `npm test` enforces the minified bundle ceiling on `dist/snow-drift.min.js` (currently `~37.7 KB` brotli / `~43.4 KB` gzip).
+3. **SSR & framework hydration safety:**  
+   Importing `@wojcieh/snow-drift` in Node.js (Next.js, Astro, Nuxt, SvelteKit) must never reference `window`, `document`, or `HTMLElement` at module evaluation time.
+4. **Respect `esbuild` private property mangling (`mangleProps: /^_[^_]/`):**  
+   In `scripts/build.mjs`, single-underscore properties (`_foo`) are mangled in `dist/snow-drift.min.js`:
+   - Public methods/properties on `SnowDriftElement` and cross-boundary controller APIs must **not** start with `_`.
+   - Custom expando properties attached to host DOM elements must use **double underscores** (`__snow*`, e.g. `el.__snowDriftStore`), which are preserved unmangled.
+5. **Non-destructive UI & Accessibility:**  
+   - Never wipe live interactive containers with `innerHTML = ""` during animation ticks (which breaks in-flight `mousedown` → `mouseup` clicks and drops keyboard focus).
+   - Keep `pointer-events: none` and `aria-hidden="true"` on all `<canvas>` layers, and preserve `prefers-reduced-motion: reduce` behavior.
+
+---
+
+## Submitting a Pull Request
+
+1. Create a feature or fix branch from `main`.
+2. Add or update unit tests in `tests/snow-drift.test.mjs` covering pure physics/state logic and edge cases.
+3. If adding or changing HTML attributes, presets, or JS methods, update:
+   - [`src/snow-drift.d.ts`](src/snow-drift.d.ts)
+   - [`README.md`](README.md) & [`llms.txt`](llms.txt)
+   - [`skills/snow-drift/SKILL.md`](skills/snow-drift/SKILL.md)
+4. Run `npm test` locally and confirm all unit tests and bundle checks pass before opening your PR.

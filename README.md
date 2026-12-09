@@ -69,7 +69,10 @@ Zero-dependency **`<snow-drift>` v2.0 Web Component** (`37.7 KB` brotli / `43.4 
 Prefer a classic `<script defer>` tag via jsDelivr?
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/npm/@wojcieh/snow-drift@2/dist/snow-drift.min.js"></script>
+<script
+  defer
+  src="https://cdn.jsdelivr.net/npm/@wojcieh/snow-drift@2/dist/snow-drift.min.js"
+></script>
 <snow-drift surfaces=".card, .avatar" controls="radial"></snow-drift>
 ```
 
@@ -171,10 +174,16 @@ snow.clearDrifts();
 snow.refresh();
 
 // Santa sleigh & wrapped presents
-snow.flySanta({ wake: true, reindeer: 6, elves: 4, speed: "turbo", gifts: "rain" });
+snow.flySanta({
+  wake: true,
+  reindeer: 6,
+  elves: 4,
+  speed: "turbo",
+  gifts: "rain",
+});
 snow.dropGift({ wake: true, count: 3 });
 
-// Events: snow-drift:change, snow-drift:avalanche, snow-drift:santa, snow-drift:gift
+// Events: snow-drift:change, :avalanche, :santa, :gift
 snow.addEventListener("snow-drift:gift", (e) => {
   console.log("Gift:", e.detail.action, e.detail.x, e.detail.y);
 });
@@ -200,6 +209,28 @@ cd snow-drift
 npm install
 npm test
 ```
+
+---
+
+## Community & Contributing
+
+Contributions, physics improvements, new winter effects, and framework integration notes are very welcome!
+
+- **Contributing Guide & Architecture:** [`CONTRIBUTING.md`](CONTRIBUTING.md)
+- **Code of Conduct:** [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
+- **Accessibility Statement:** [`ACCESSIBILITY.md`](ACCESSIBILITY.md)
+- **Security Policy & Private Reporting:** [`SECURITY.md`](SECURITY.md)
+- **Open an Issue or Feature Proposal:** [GitHub Issue Forms](https://github.com/wojciehm/snow-drift/issues/new/choose)
+
+### Contributors
+
+<p align="center">
+  <a href="https://github.com/wojciehm/snow-drift/graphs/contributors">
+    <img src="https://contrib.rocks/image?repo=wojciehm/snow-drift" alt="snow-drift Contributors" />
+  </a>
+</p>
+
+- **[`@wojciehm`](https://github.com/wojciehm)** — Project creator, 1D DOM snowdrift physics engine, 360° Radial Effects Wheel & v2.0 winter sandbox
 
 ---
 

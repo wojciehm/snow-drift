@@ -1,0 +1,55 @@
+name: 🐛 Bug Report
+description: Report a rendering, physics, 360° wheel, or framework integration bug in <snow-drift>
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! If you can reproduce it on the **[Live v2.0 Playground](https://wojciehm.github.io/snow-drift/)**, please mention which preset or wheel toggles were active.
+
+  - type: input
+    id: version
+    attributes:
+      label: "@wojcieh/snow-drift Version & Bundle"
+      description: Version installed via npm, CDN, or self-hosted `snow-drift.min.js`
+      placeholder: "e.g. v2.0.8 (dist/snow-drift.min.js or ESM import)"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Browser, OS & Framework
+      placeholder: "e.g. Chrome 159 on Linux / Safari 18 on iOS · Astro 5 / Hugo / React 19 / Plain HTML"
+    validations:
+      required: true
+
+  - type: textarea
+    id: markup
+    attributes:
+      label: "<snow-drift> HTML Configuration"
+      description: Paste your `<snow-drift ...>` tag and any bound `[data-snow-drift-toggle]` / `[data-snow-drift-wheel]` markup.
+      placeholder: |
+        <snow-drift
+          surfaces=".card, .avatar"
+          mode="light"
+          controls="radial"
+        ></snow-drift>
+      render: html
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened & steps to reproduce?
+      description: Clear step-by-step instructions, viewport resolution, and expected vs. actual behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console Output / Screenshots (Optional)
+      description: Paste any DevTools console errors or attach a screenshot / short screen recording.
