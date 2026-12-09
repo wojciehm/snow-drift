@@ -145,6 +145,7 @@ Omit `controls` if you want to bind your own header buttons:
 | `santa-gifts` | `"normal"` | `"normal"`, `"rain"`, `"rare"`, or `"off"`. |
 | `santa-scale` / `santa-message` | `"1"` / `""` | Convoy scale (`0.45..2.2`) and floating banner text. |
 | `theme` / `z-index` / `storage-key` | `"auto"` / `"9990"` | Theme detection, overlay z-index, and `localStorage` mode key (`"none"` disables). |
+| `telemetry-endpoint` / `telemetry-gtag` | `""` / `"false"` | Optional cookie-free `sendBeacon` URL (see [`examples/cloudflare-winter-almanac/`](examples/cloudflare-winter-almanac/)) and/or GA4 `snow_drift_summary` flush on page exit. |
 
 ### Per-Element HTML Overrides
 
@@ -183,7 +184,8 @@ snow.flySanta({
 });
 snow.dropGift({ wake: true, count: 3 });
 
-// Events: snow-drift:change, :avalanche, :santa, :gift
+// Events: snow-drift:change, :avalanche, :santa, :gift, :stats
+console.log(snow.stats); // { flakesLanded, giftsUnwrapped, snowballsThrown, ... }
 snow.addEventListener("snow-drift:gift", (e) => {
   console.log("Gift:", e.detail.action, e.detail.x, e.detail.y);
 });

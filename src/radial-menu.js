@@ -378,7 +378,11 @@ export class RadialWheelController {
   open(anchorEl) {
     if (!this.overlay) this.mount();
     if (!this.overlay) return;
+    const wasOpen = this.isOpen;
     this.isOpen = true;
+    if (!wasOpen && this.host && typeof this.host.recordWheelOpen === "function") {
+      this.host.recordWheelOpen();
+    }
     const builtinDock =
       this.shadow && this.shadow.querySelector('.sd-dock-wrap[data-visible="true"]');
     this._anchorEl = anchorEl || builtinDock || null;

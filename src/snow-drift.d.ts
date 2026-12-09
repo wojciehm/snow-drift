@@ -57,6 +57,20 @@ export interface SnowDriftGiftEventDetail {
   y: number;
 }
 
+export interface SnowDriftStats {
+  activeSeconds: number;
+  flakesLanded: number;
+  giftsDropped: number;
+  giftsUnwrapped: number;
+  snowballsThrown: number;
+  santaHits: number;
+  santaFlights: number;
+  birdsSpooked: number;
+  avalanches: number;
+  iciclesShattered: number;
+  wheelOpens: number;
+}
+
 export declare class SnowDriftElement extends HTMLElement {
   static readonly observedAttributes: readonly string[];
 
@@ -64,9 +78,12 @@ export declare class SnowDriftElement extends HTMLElement {
   readonly active: boolean;
   readonly isDark: boolean;
   readonly santaFlying: boolean;
+  readonly stats: SnowDriftStats;
 
   cycleMode(): SnowDriftMode;
   wakeFromWheel(): void;
+  recordWheelOpen(): void;
+  flushTelemetry(): Record<string, unknown> | null;
   clearDrifts(): void;
   seedDrifts(fraction?: number): void;
   triggerAvalanche(target?: HTMLElement | "all" | { all?: boolean }): number;

@@ -503,8 +503,10 @@ test("Dist artifacts exist and minified v2.0.8 bundle stays under 46 KB gzip bud
   assert.ok(
     esmMod.SnowDriftElement.observedAttributes.includes("icicles") &&
       esmMod.SnowDriftElement.observedAttributes.includes("xray") &&
-      esmMod.SnowDriftElement.observedAttributes.includes("snowballs"),
-    "v2.0.0 attributes are registered on SnowDriftElement"
+      esmMod.SnowDriftElement.observedAttributes.includes("snowballs") &&
+      esmMod.SnowDriftElement.observedAttributes.includes("telemetry-endpoint") &&
+      esmMod.SnowDriftElement.observedAttributes.includes("telemetry-gtag"),
+    "v2.0.9 attributes are registered on SnowDriftElement"
   );
 
   for (const rel of [

@@ -243,6 +243,8 @@ export class SnowDriftElement extends BaseElement {
       "renderer",
       "xray",
       "debug",
+      "telemetry-endpoint",
+      "telemetry-gtag",
     ];
   }
 
@@ -306,6 +308,26 @@ export class SnowDriftElement extends BaseElement {
     this._didPreseed = false;
     this._didRestorePersist = false;
     this._gyroActive = false;
+    this._activeMs = 0;
+    this._everActive = false;
+    this._viewFlushed = false;
+    this._activeViewFlushed = false;
+    this._stats = {
+      flakesLanded: 0,
+      giftsDropped: 0,
+      giftsUnwrapped: 0,
+      snowballsThrown: 0,
+      santaHits: 0,
+      santaFlights: 0,
+      birdsSpooked: 0,
+      avalanches: 0,
+      iciclesShattered: 0,
+      wheelOpens: 0,
+    };
+    this._flushedStats = {
+      activeSeconds: 0,
+      ...this._stats,
+    };
 
     this._onScroll = this._handleScroll.bind(this);
     this._onPointerMove = this._handlePointerMove.bind(this);
@@ -438,6 +460,7 @@ export class SnowDriftElement extends BaseElement {
   }
 
   disconnectedCallback() {
+    this.flushTelemetry();
     this._savePersistSnapshot();
     this._connected = false;
     if (typeof window === "undefined") return;
@@ -606,6 +629,129 @@ export class SnowDriftElement extends BaseElement {
 
   get santaFlying() {
     return Boolean(this._santaFlight && !this._santaFlight.done);
+  }
+
+  get stats() {
+    return {
+      activeSeconds: Math.round(this._activeMs / 1000),
+      ...this._stats,
+    };
+  }
+
+  recordWheelOpen() {
+    this._stats.wheelOpens++;
+  }
+
+  flushTelemetry() {
+    if (typeof window === "undefined") return null;
+    if (this.active) this._everActive = true;
+
+    const curActiveSec = Math.round(this._activeMs / 1000);
+    const delta = {
+      pageviews: this._viewFlushed ? 0 : 1,
+      activeViews: !this._activeViewFlushed && this._everActive ? 1 : 0,
+      activeSeconds: Math.max(0, curActiveSec - this._flushedStats.activeSeconds),
+      flakesLanded: Math.max(0, this._stats.flakesLanded - this._flushedStats.flakesLanded),
+      giftsDropped: Math.max(0, this._stats.giftsDropped - this._flushedStats.giftsDropped),
+      giftsUnwrapped: Math.max(0, this._stats.giftsUnwrapped - this._flushedStats.giftsUnwrapped),
+      snowballsThrown: Math.max(0, this._stats.snowballsThrown - this._flushedStats.snowballsThrown),
+      santaHits: Math.max(0, this._stats.santaHits - this._flushedStats.santaHits),
+      santaFlights: Math.max(0, this._stats.santaFlights - this._flushedStats.santaFlights),
+      birdsSpooked: Math.max(0, this._stats.birdsSpooked - this._flushedStats.birdsSpooked),
+      avalanches: Math.max(0, this._stats.avalanches - this._flushedStats.avalanches),
+      iciclesShattered: Math.max(
+        0,
+        this._stats.iciclesShattered - this._flushedStats.iciclesShattered
+      ),
+      wheelOpens: Math.max(0, this._stats.wheelOpens - this._flushedStats.wheelOpens),
+    };
+
+    const hasActivity =
+      delta.pageviews > 0 ||
+      delta.activeViews > 0 ||
+      delta.activeSeconds > 0 ||
+      delta.flakesLanded > 0 ||
+      delta.giftsDropped > 0 ||
+      delta.giftsUnwrapped > 0 ||
+      delta.snowballsThrown > 0 ||
+      delta.santaHits > 0 ||
+      delta.santaFlights > 0 ||
+      delta.birdsSpooked > 0 ||
+      delta.avalanches > 0 ||
+      delta.iciclesShattered > 0 ||
+      delta.wheelOpens > 0;
+
+    if (!hasActivity) return null;
+
+    this._viewFlushed = true;
+    if (this._everActive) this._activeViewFlushed = true;
+    this._flushedStats.activeSeconds = curActiveSec;
+    for (const k of Object.keys(this._stats)) {
+      this._flushedStats[k] = this._stats[k];
+    }
+
+    const payload = {
+      site: (window.location && window.location.hostname) || "unknown",
+      mode: this._currentMode,
+      ...delta,
+    };
+
+    this.dispatchEvent(
+      new CustomEvent("snow-drift:stats", {
+        bubbles: true,
+        composed: true,
+        detail: { delta, totals: this.stats },
+      })
+    );
+
+    const endpoint = (this.getAttribute("telemetry-endpoint") || "").trim();
+    if (endpoint) {
+      const json = JSON.stringify(payload);
+      let sent = false;
+      if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+        try {
+          sent = navigator.sendBeacon(
+            endpoint,
+            new Blob([json], { type: "text/plain;charset=UTF-8" })
+          );
+        } catch (_) {}
+      }
+      if (!sent && typeof fetch === "function") {
+        try {
+          fetch(endpoint, {
+            method: "POST",
+            body: json,
+            keepalive: true,
+            headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          }).catch(() => {});
+        } catch (_) {}
+      }
+    }
+
+    if (
+      parseBoolAttr(this.getAttribute("telemetry-gtag"), false) &&
+      typeof window.gtag === "function"
+    ) {
+      try {
+        window.gtag("event", "snow_drift_summary", {
+          snow_mode: this._currentMode,
+          active_seconds: delta.activeSeconds,
+          flakes_landed: delta.flakesLanded,
+          gifts_dropped: delta.giftsDropped,
+          gifts_unwrapped: delta.giftsUnwrapped,
+          snowballs_thrown: delta.snowballsThrown,
+          santa_hits: delta.santaHits,
+          santa_flights: delta.santaFlights,
+          birds_spooked: delta.birdsSpooked,
+          avalanches: delta.avalanches,
+          icicles_shattered: delta.iciclesShattered,
+          wheel_opens: delta.wheelOpens,
+          transport_type: "beacon",
+        });
+      } catch (_) {}
+    }
+
+    return payload;
   }
 
   openMenu(anchorEl) {
@@ -817,6 +963,7 @@ export class SnowDriftElement extends BaseElement {
       }
     }
     this._santaFlight = flight;
+    this._stats.santaFlights++;
     this._scheduleNextSanta(false);
 
     this.dispatchEvent(
@@ -1688,6 +1835,7 @@ export class SnowDriftElement extends BaseElement {
     }
 
     if (active) {
+      this._everActive = true;
       if (this._w === 0) this._handleResize();
       else this.refresh();
 
@@ -1874,6 +2022,7 @@ export class SnowDriftElement extends BaseElement {
     surf.cooldownUntil = this._frameCounter + 95;
     if (surf.el) surf.el.__snowCooldown = surf.cooldownUntil;
 
+    this._stats.avalanches++;
     const pan = ((surf.left + surf.width * 0.5) / Math.max(1, this._w)) * 2 - 1;
     this._audio.playAvalanche(pan);
     triggerMicroHaptic(this._hapticsEnabled, 16);
@@ -2056,6 +2205,7 @@ export class SnowDriftElement extends BaseElement {
     const g = this._santaGifts[idx];
     if (!g) return;
     this._santaGifts.splice(idx, 1);
+    this._stats.giftsUnwrapped++;
     this._audio.playChime((g.x / Math.max(1, this._w)) * 2 - 1, false);
     triggerMicroHaptic(this._hapticsEnabled, 12);
     for (let s = 0; s < 14 && this._santaDust.length < 300; s++) {
@@ -2175,6 +2325,7 @@ export class SnowDriftElement extends BaseElement {
           g.vy = 0;
           g.vrot = 0;
           g.rot = Math.max(-0.14, Math.min(0.14, g.rot * 0.25));
+          this._stats.giftsDropped++;
           this._emitLandingPuff(g.x, g.y);
           this.dispatchEvent(
             new CustomEvent("snow-drift:gift", {
@@ -2193,6 +2344,7 @@ export class SnowDriftElement extends BaseElement {
           g.vrot = 0;
           g.rot = Math.max(-0.14, Math.min(0.14, g.rot * 0.25));
           depositBottom(this._bottomBins, g.x / BIN_PX, 2.4, maxBottomH, 0.9);
+          this._stats.giftsDropped++;
           this._emitLandingPuff(g.x, g.y);
           this.dispatchEvent(
             new CustomEvent("snow-drift:gift", {
@@ -2231,7 +2383,10 @@ export class SnowDriftElement extends BaseElement {
       const dt = nowMs - this._lastTickTime;
       if (dt > 2 && dt < 250) {
         this._fps += (1000 / dt - this._fps) * 0.12;
+        this._activeMs += dt;
       }
+    } else {
+      this._activeMs += 16.67;
     }
     this._lastTickTime = typeof nowMs === "number" ? nowMs : 0;
 
@@ -2305,6 +2460,7 @@ export class SnowDriftElement extends BaseElement {
         drips: this._iceDrips,
         steam: this._thawSteam,
         onSnapSound: (normX) => {
+          this._stats.iciclesShattered++;
           this._audio.playChime(normX * 2 - 1, true);
           triggerMicroHaptic(this._hapticsEnabled, 8);
         },
@@ -2398,7 +2554,10 @@ export class SnowDriftElement extends BaseElement {
       this._mouseY,
       this._santaFlight,
       this._chunks,
-      (normX) => this._audio.playBirdChirp(normX * 2 - 1)
+      (normX) => {
+        this._stats.birdsSpooked++;
+        this._audio.playBirdChirp(normX * 2 - 1);
+      }
     );
     if (chimneysOn || this._chimneys.smoke.length > 0) {
       this._chimneys.step(chimneysOn, this._windCurrent, this._frameCounter);
@@ -2408,6 +2567,7 @@ export class SnowDriftElement extends BaseElement {
       this._snowballs.balls.length > 0 ||
       this._snowballs.splats.length > 0
     ) {
+      const shardsBefore = this._iceShards.length;
       this._snowballs.step({
         surfaces: this._visibleSurfaces,
         bottomBins: this._bottomBins,
@@ -2419,6 +2579,7 @@ export class SnowDriftElement extends BaseElement {
         shards: this._iceShards,
         santaFlight: this._santaFlight,
         onSantaHit: (bx, by) => {
+          this._stats.santaHits++;
           this.dropGift({ x: bx, y: by, count: 2 });
           this._audio.playChime((bx / Math.max(1, this._w)) * 2 - 1, false);
         },
@@ -2434,11 +2595,20 @@ export class SnowDriftElement extends BaseElement {
               this._w,
               this._h,
               this._chunks,
-              (normX) => this._audio.playBirdChirp(normX * 2 - 1)
+              (normX) => {
+                this._stats.birdsSpooked++;
+                this._audio.playBirdChirp(normX * 2 - 1);
+              }
             );
           }
         },
       });
+      if (this._iceShards.length > shardsBefore) {
+        this._stats.iciclesShattered += Math.max(
+          1,
+          Math.round((this._iceShards.length - shardsBefore) / 3)
+        );
+      }
     }
     if (this._audioEnabled) {
       this._audio.stepAmbient(this._windCurrent, this._santaFlight, this._w);
@@ -2609,6 +2779,7 @@ export class SnowDriftElement extends BaseElement {
 
         if (floorOn && f.y >= groundY - f.r) {
           depositBottom(this._bottomBins, f.x / BIN_PX, f.r, maxBottomH, cfg.depositMult);
+          this._stats.flakesLanded++;
           recycled = true;
         } else if (!f.fg) {
           for (let sIdx = 0; sIdx < this._visibleSurfaces.length; sIdx++) {
@@ -2627,6 +2798,7 @@ export class SnowDriftElement extends BaseElement {
             const topSurfaceY = baseY - surf.bins[bIdx];
             if (f.y >= topSurfaceY - f.r && f.y <= baseY + 4.5) {
               depositOnSurface(surf, localBin, f.r * 0.88, cfg.depositMult, BIN_PX);
+              this._stats.flakesLanded++;
               recycled = true;
               break;
             }
@@ -2924,7 +3096,10 @@ export class SnowDriftElement extends BaseElement {
         this._w,
         this._h,
         this._chunks,
-        (normX) => this._audio.playBirdChirp(normX * 2 - 1)
+        (normX) => {
+          this._stats.birdsSpooked++;
+          this._audio.playBirdChirp(normX * 2 - 1);
+        }
       );
     }
     if (
@@ -2962,6 +3137,7 @@ export class SnowDriftElement extends BaseElement {
     if (!this._snowballs.packing) return;
     const thrown = this._snowballs.releasePack(this._w, this._h, this._bottomBins);
     if (thrown) {
+      this._stats.snowballsThrown++;
       this._audio.playCrunch((thrown.x / Math.max(1, this._w)) * 2 - 1, 0.85);
       triggerMicroHaptic(this._hapticsEnabled, 9);
     }
@@ -2999,7 +3175,10 @@ export class SnowDriftElement extends BaseElement {
         this._w,
         this._h,
         this._chunks,
-        (normX) => this._audio.playBirdChirp(normX * 2 - 1)
+        (normX) => {
+          this._stats.birdsSpooked++;
+          this._audio.playBirdChirp(normX * 2 - 1);
+        }
       );
     }
 
@@ -3108,6 +3287,7 @@ export class SnowDriftElement extends BaseElement {
 
   _handleVisibility() {
     if (document.hidden) {
+      this.flushTelemetry();
       this._savePersistSnapshot();
       if (this._rafId !== null) {
         cancelAnimationFrame(this._rafId);
@@ -3120,6 +3300,7 @@ export class SnowDriftElement extends BaseElement {
   }
 
   _handlePageHide() {
+    this.flushTelemetry();
     this._savePersistSnapshot();
   }
 
