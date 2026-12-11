@@ -6,15 +6,15 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting an issue! If you can reproduce it on the **[Live Playground](https://wojciehm.github.io/snow-drift/)**, mention which preset or wheel toggles were active.
-        **Monthly Open-Source Pledge:** Once a month, the best reproducible bug report earns a donation to an open-source project of your choice! (Note: rapid-clicking presents so gifts rain without Santa on screen is an intentional Easter egg 😉)
+        Thanks for reporting a bug! If it reproduces on the [Live Playground](https://wojciehm.github.io/snow-drift/), note which preset or wheel toggles were on.
+        **Monthly Open-Source Pledge:** Each month, the best reproducible bug catch earns a donation to an open-source project of your choice. (Rapid-clicking presents so gifts rain without Santa on screen is an intentional Easter egg.)
 
   - type: input
     id: version
     attributes:
       label: "@wojcieh/snow-drift Version & Bundle"
       description: Version installed via npm, CDN, or self-hosted `snow-drift.min.js`
-      placeholder: "e.g. v2.0.8 (dist/snow-drift.min.js or ESM import)"
+      placeholder: "e.g. v2.1.1 (dist/snow-drift.min.js or ESM import)"
     validations:
       required: true
 

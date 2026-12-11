@@ -2,37 +2,40 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@wojcieh/snow-drift"><img src="https://img.shields.io/npm/v/%40wojcieh%2Fsnow-drift?style=for-the-badge&logo=npm&color=cb3837&cacheSeconds=300" alt="npm version" /></a>
-  <a href="https://wojciehm.github.io/snow-drift/"><img src="https://img.shields.io/badge/Live_Playground-v2.0_Sandbox-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Playground" /></a>
+  <a href="https://wojciehm.github.io/snow-drift/"><img src="https://img.shields.io/badge/Live_Playground-Interactive_Demo-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Playground" /></a>
   <a href="https://github.com/wojciehm/snow-drift/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wojciehm/snow-drift/ci.yml?branch=main&style=for-the-badge&logo=github&label=Tests" alt="CI Tests" /></a>
   <a href="https://github.com/wojciehm/snow-drift/releases"><img src="https://img.shields.io/github/v/release/wojciehm/snow-drift?style=for-the-badge&logo=github&cacheSeconds=300" alt="GitHub Release" /></a>
-  <img src="https://img.shields.io/badge/Size-43.7_KB_brotli-0284c7?style=for-the-badge" alt="43.7 KB brotli" />
+  <img src="https://img.shields.io/badge/Size-43.8_KB_brotli-0284c7?style=for-the-badge" alt="43.8 KB brotli" />
   <img src="https://img.shields.io/badge/Dependencies-0-16a34a?style=for-the-badge" alt="Zero Dependencies" />
   <a href="https://antigravity.google"><img src="https://img.shields.io/badge/Built_with-Antigravity_%26_Gemini_4_Carbon-4f46e5?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Built with Google Antigravity and Gemini 4 Carbon" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/wojciehm/snow-drift?style=for-the-badge" alt="MIT License" /></a>
 </p>
 
-Zero-dependency **`<snow-drift>` v2.1 Web Component** (`43.7 KB` brotli / `50.4 KB` gzip) that brings a complete interactive winter physics sandbox to real DOM elements: 1D heightmap snowbanks, `border-radius` circular snow caps, glyph-contour headline drifts, a **360-degree SVG Radial Effects Wheel** with built-in **EN / PL / DE** localization (`lang`), dripping/breakable icicles, leeward wind cornices, Aurora Borealis, window fern frost, winter birds, smoking chimneys, throwable snowballs, a procedural **Santa sleigh convoy** with falling wrapped presents, optional WebGL2 crystal storm acceleration, and a zero-asset Web Audio synthesizer. Drop a single HTML tag into Hugo, Astro, WordPress, Ghost, React, Vue, Next.js, or plain HTML.
+`<snow-drift>` is a zero-dependency Web Component (`43.8 KB` brotli / `50.5 KB` gzip) that drops winter snowfall and 1D heightmap snowbanks onto real DOM elements. Cards, pills, circular avatars, and headline glyphs catch falling snow according to their actual CSS geometry, pile up until wind gusts trigger avalanches, and stay interactive without blocking clicks or links underneath.
+
+One HTML tag works in Hugo, Astro, WordPress, Ghost, Vite, Next.js, React, Vue, Svelte, or plain HTML.
 
 <p align="center">
   <a href="https://wojciehm.github.io/snow-drift/">
-    <img src="assets/snow-drift-preview.webp?v=2" alt="snow-drift v2.0 interactive winter sandbox showing 360-degree radial effects wheel, icicles, smoking chimney, aurora, Santa sleigh convoy, and DOM snowbanks" width="100%" />
+    <img src="assets/snow-drift-preview.webp?v=2" alt="snow-drift interactive demo showing the 360-degree radial effects wheel, icicles, smoking chimney, aurora, Santa sleigh convoy, and DOM snowbanks" width="100%" />
   </a>
 </p>
 
 <p align="center">
-  <strong><a href="https://wojciehm.github.io/snow-drift/">Try the Interactive v2.0 Playground</a></strong> · Live in production on <a href="https://www.wojcieh.net">wojcieh.net</a> &amp; <a href="https://www.marusiak.pl">marusiak.pl</a>
+  <strong><a href="https://wojciehm.github.io/snow-drift/">Open the Live Playground</a></strong> · Running in production on <a href="https://www.wojcieh.net">wojcieh.net</a> and <a href="https://www.marusiak.pl">marusiak.pl</a>
 </p>
 
 ---
 
-## What Makes `<snow-drift>` v2.0 Different
+## How It Works
 
-1. **360-Degree Radial Effects Wheel (`controls="radial"`):** Visitors can click the radial dial beside the snow pill (or any `[data-snow-drift-wheel]` button) to open an auto-clamped 7-sector SVG command wheel (`Snow`, `Ice`, `Thaw`, `Sky`, `Santa`, `World`, `Lab`) with 1-click presets (`Cozy Blog`, `Wonderland`, `Arctic Storm`, `Minimal`).
-2. **Automatic CSS `border-radius` & Glyph-Contour Geometry:** Flat cards get smooth snowbanks, pill buttons get rounded corner tapers, circular avatars (`border-radius: 50%`) receive true `sqrt(R² - x²)` snow caps, and `text-surfaces` settles snow along individual word ascender contours.
-3. **Ice, Cornices, Specular Crust & Opt-In Thaw:** Cards grow dripping icicles underneath (`icicles`) that snap into spinning shards when touched by the cursor or hit by a snowball. Wind gusts sculpt overhanging leeward lips (`cornices`), aged drifts glaze over (`crust`), and opt-in `thaw="cursor | ambient"` melts drifts into rising steam wisps.
-4. **Aurora, Window Fern Frost, Volumetric Lights & Winter Almanac:** Render undulating Northern Lights + Diamond Dust (`aurora`), fractal corner frost that wipes clear under a warm cursor (`frost`), warm Tyndall cones around `[data-snow-light]` elements (`lights`), and dawn/dusk alpenglow snow tinting (`almanac`).
-5. **Throwable Snowballs, Winter Birds, Chimneys & Santa Sleigh:** Pack and throw parabolic snowballs from real drifts (`snowballs`), watch bullfinches and blue tits hop across snowy cards (`birds`), attach smoking brick chimneys (`chimneys` / `[data-snow-chimney]`) targeted by Santa's falling gifts, and summon a configurable `1..9` reindeer + `0..5` elf sleigh up to `supersonic` Mach 2 speed.
-6. **WebGL2 Storm Shader, Web Audio Synth, Mobile Gyro & Physics X-Ray:** Toggle a 1,600-flake GPU storm layer (`renderer="webgl"`), procedural pink-noise wind/crunch/chimes/Doppler sleigh bells (`audio`), mobile tilt wind + shake avalanches (`gyro`), cross-page `sessionStorage` continuity (`persist`), CSS `--snow-load` card sag (`css-vars`), and a live telemetry wireframe (`xray`).
+Most snow scripts float sprites down a full-screen canvas and ignore the page. `<snow-drift>` measures matched DOM elements (`surfaces` and `text-surfaces`) inside `requestIdleCallback` and maintains a `5px`-bin 1D heightmap per surface:
+
+- **Real CSS geometry:** Flat cards build smooth snowbanks, pill buttons taper at rounded corners, `border-radius: 50%` avatars get `sqrt(R² - x²)` circular snow caps that shed snow down steep flanks, and `text-surfaces` scans word ink baselines so snow settles along individual letters.
+- **360-degree Radial Effects Wheel:** Visitors can open a 7-sector SVG wheel (`Snow`, `Ice`, `Thaw`, `Sky`, `Santa`, `World`, `Lab`) with 1-click presets (`Cozy`, `Wonderland`, `Arctic`, `Minimal`) and live `EN` / `PL` / `DE` language switching.
+- **Ice, wind, and winter optics:** Cards grow dripping icicles (`icicles`) that shatter when touched or hit by a snowball. Wind gusts sculpt overhanging lips (`cornices`), aged snow glazes over (`crust`), and opt-in `thaw` melts drifts into steam. You can also turn on Northern Lights (`aurora`), corner fern frost (`frost`), warm light cones (`lights`), and dawn/dusk snow tinting (`almanac`).
+- **Snowballs, birds, chimneys, and Santa:** Visitors can pack and throw parabolic snowballs (`snowballs`), startle bullfinches and blue tits perched on snowy cards (`birds`), add smoking brick chimneys (`chimneys`), and summon a `1..9` reindeer + `0..5` elf sleigh convoy (`santa`) that drops wrapped presents you can tap or hover to unwrap.
+- **GPU storm shader and Web Audio:** Optional extras include a 1,200 to 2,400 crystal WebGL2 storm layer (`renderer="webgl"`), two-plane bokeh parallax (`parallax`), procedural Web Audio wind/crunch/chimes/sleigh bells (`audio`), mobile tilt wind (`gyro`), `sessionStorage` page continuity (`persist`), physical card sag under snow weight (`css-vars`), and a live wireframe HUD (`xray`).
 
 | Package | License | Framework | DOM Drifts | `border-radius` Arcs & Glyph Text | Icicles, Birds & Snowballs | 360° Radial Effects UI |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
@@ -66,7 +69,7 @@ Zero-dependency **`<snow-drift>` v2.1 Web Component** (`43.7 KB` brotli / `50.4 
 ></snow-drift>
 ```
 
-Prefer a classic `<script defer>` tag via jsDelivr?
+Classic `<script defer>` via jsDelivr:
 
 ```html
 <script
@@ -88,9 +91,9 @@ import "@wojcieh/snow-drift";
 
 ### 3. Binding Custom Navbar Toggle & 360° Wheel Buttons
 
-Omit `controls` if you want to bind your own header buttons:
-- `data-snow-drift-toggle` cycles `Normal -> Blizzard -> Light -> Off` (updating `[data-snow-drift-label]`).
-- `data-snow-drift-wheel` opens the 360-degree Radial Effects Wheel anchored directly to your button!
+Omit `controls` to wire up your own header or sidebar buttons:
+- `data-snow-drift-toggle` cycles `Normal -> Blizzard -> Light -> Off` and updates `[data-snow-drift-label]`.
+- `data-snow-drift-wheel` opens the 360-degree Radial Effects Wheel anchored to that button.
 
 ```html
 <button type="button" data-snow-drift-toggle>
@@ -110,51 +113,52 @@ Omit `controls` if you want to bind your own header buttons:
 | Attribute | Default | Description |
 | :--- | :--- | :--- |
 | `mode` | `"normal"` | Weather preset: `"normal"`, `"blizzard"`, `"light"`, or `"off"`. |
-| `flake-style` | `"mixed"` | Snowflake morphology: `"mixed"`, `"crystals"`, `"soft"`, or `"dots"`. |
-| `surfaces` | `""` | CSS selector for cards, pills, and avatars where snowdrifts accumulate. |
+| `lang` | `"auto"` | UI language (`"auto"`, `"en"`, `"pl"`, `"de"`, or custom locale via `SnowDriftElement.registerLocale`). `"auto"` checks `<html lang>` then `navigator.language`; visitors can switch live via `🌐` in the 360° Wheel. |
+| `flake-style` | `"mixed"` | Snowflake sprites: `"mixed"`, `"crystals"`, `"soft"`, or `"dots"`. |
+| `surfaces` | `""` | CSS selector for cards, pills, and avatars where snowdrifts build up. |
 | `text-surfaces` | `""` | CSS selector for headings where snow settles along per-word glyph contours. |
-| `controls` | *unset* | `"radial"` / `""` / `"true"` renders the Shadow DOM dock + 360° Radial Wheel button; `"pill"` hides the wheel dial; `"false"` hides Shadow DOM controls. |
-| `lang` | `"auto"` | UI language (`"auto"`, `"en"`, `"pl"`, `"de"`, or custom locale via `SnowDriftElement.registerLocale`). `"auto"` reads `<html lang>` then `navigator.language`, and visitors can switch live via `🌐` in the 360° Wheel. |
+| `controls` | *unset* | `"radial"` / `""` / `"true"` renders the Shadow DOM pill + 360° Wheel trigger; `"pill"` hides the wheel dial; `"false"` hides built-in controls. |
 | `controls-position` | `"bottom-right"` | `"bottom-right"`, `"bottom-left"`, `"top-right"`, or `"top-left"`. |
-| `floor` | `"true"` | Accumulate a snowbank along the bottom edge of the viewport (`"true"` or `"false"`). |
-| `bury` | `"blizzard"` | Failsafe switch: `"blizzard"` (only in Blizzard), `"always"`, or `"off"` (never buries page). |
-| `max-floor-height` | `"100vh"` | Hard ceiling for floor snowdrifts (`px`, `%`, or `vh`, e.g. `"50vh"`, `"64px"`). |
-| `icicles` | `"false"` | Grow dripping, cursor-breakable icicles under DOM cards (`#1`). |
-| `thaw` | `"off"` | Opt-in melting with rising steam wisps (`#2`): `"off"`, `"cursor"` (warm pointer), or `"ambient"`. |
-| `cornices` | `"false"` | Sculpt overhanging leeward snow lips on card edges during wind gusts (`#3`). |
-| `crust` | `"false"` | Age settled drifts into a stronger specular ice glaze (`#4`). |
-| `frost` | `"false"` | Render fractal fern frost in viewport corners that wipes away under the cursor (`#5`). |
-| `lights` / `light-sources` | `"false"` | Render warm volumetric light cones around `[data-snow-light]` elements + Santa's headlight (`#6`). |
-| `aurora` | `"false"` | Render undulating Northern Lights curtains + mid-air Diamond Dust glints (`#7`). |
-| `scroll-physics` | `"true"` | Shaken snow-globe scroll inertia + heavy scroll avalanche jolts (`#8`). |
-| `snowballs` | `"false"` | Pack snowballs by dragging on snowbanks (or `Alt+Drag`) and throw them with splatter (`#9`). |
-| `gyro` / `haptics` | `"false"` | Mobile tilt-to-wind, shake-to-avalanche, and throttled `navigator.vibrate` micro-haptics (`#10`, `#18`). |
-| `birds` | `"false"` | Procedural winter bullfinches & blue tits landing and hopping on snowy cards (`#11`). |
-| `chimneys` | `"false"` | Smoking brick chimneys on `[data-snow-chimney]` (or CSS selector) targeted by Santa gifts (`#12`). |
-| `css-vars` | `"false"` | Physically sag compact cards under snow weight (`translate`) and expose `--snow-load` (`0..1`), `--snow-drift-px`, and `--snow-wind` CSS variables (`#14`). |
-| `persist` | `"false"` | Persist floor snowbank & airborne flakes across multi-page navigations via `sessionStorage` (`#15`). |
-| `almanac` | `"false"` | Subtle dawn/dusk/midnight solar alpenglow tinting on snowdrifts (`#16`). |
-| `audio` | `"false"` | Zero-file Web Audio API synthesizer: wind gusts, crunch, chimes & Doppler sleigh bells (`#17`). |
-| `parallax` | `"false"` | Multi-depth out-of-focus camera bokeh snow layer with 3D scroll & pointer parallax (`#19`). |
-| `renderer` | `"2d"` | `"2d"` or `"webgl"` (adds a 1,200–2,400-flake WebGL2 6-arm crystal & vortex storm layer, `#20`). |
-| `xray` / `debug` | `"false"` | Live physics wireframe showing heightmap stress bars, geometry curves & FPS HUD (`#21`). |
-| `santa` | *unset* | `"on"`, `"frequent"`, or `"off"`. |
+| `floor` | `"true"` | Build a snowbank along the bottom edge of the viewport (`"true"` or `"false"`). |
+| `bury` | `"blizzard"` | Floor cap failsafe: `"blizzard"` (only in Blizzard), `"always"`, or `"off"` (clamps floor snow to `~68px`). |
+| `max-floor-height` | `"100vh"` | Ceiling for floor snowdrifts (`px`, `%`, or `vh`, e.g. `"50vh"`, `"64px"`). |
+| `icicles` | `"false"` | Grow dripping icicles under DOM cards that snap on cursor sweep or snowball impact. |
+| `thaw` | `"off"` | Melt drifts with rising steam wisps: `"off"`, `"cursor"` (warm pointer), or `"ambient"`. |
+| `cornices` | `"false"` | Sculpt overhanging leeward snow lips on card edges during wind gusts. |
+| `crust` | `"false"` | Age settled drifts into a specular ice glaze. |
+| `frost` | `"false"` | Draw fractal fern frost in viewport corners that wipes clear under the pointer. |
+| `lights` / `light-sources` | `"false"` | Draw warm light cones around `[data-snow-light]` elements and Santa's sleigh lantern. |
+| `aurora` | `"false"` | Draw Northern Lights curtains and mid-air Diamond Dust glints. |
+| `scroll-physics` | `"true"` | Apply scroll inertia to falling flakes and trigger avalanches on fast scroll jolts. |
+| `snowballs` | `"false"` | Pack snowballs by dragging on snowbanks (or anywhere when enabled) and throw them across the page. |
+| `gyro` / `haptics` | `"false"` | Steer wind by tilting a phone, shake to trigger avalanches, and fire short `navigator.vibrate` pulses. |
+| `birds` | `"false"` | Spawn bullfinches and blue tits that perch on snowy cards and dart away from the cursor. |
+| `chimneys` | `"false"` | Add smoking brick chimneys on `[data-snow-chimney]` (or a CSS selector) targeted by Santa's gifts. |
+| `css-vars` | `"false"` | Sag compact cards downward under snow load (`translate`) and set `--snow-load` (`0..1`), `--snow-drift-px`, and `--snow-wind`. |
+| `persist` | `"false"` | Save the floor snowbank and falling flakes in `sessionStorage` across page navigations. |
+| `almanac` | `"false"` | Tint snowdrifts by local time of day (dawn, daylight, dusk, midnight). |
+| `audio` | `"false"` | Synthesize wind gusts, snow crunch, chimes, and Doppler sleigh bells via the Web Audio API (no audio files). |
+| `parallax` | `"false"` | Render two depth planes of out-of-focus bokeh snow orbs that shift on scroll and pointer movement. |
+| `renderer` | `"2d"` | `"2d"` or `"webgl"` (adds 1,200 to 2,400 GPU 6-arm crystal sprites via WebGL2). |
+| `xray` / `debug` | `"false"` | Draw heightmap stress bars, baseline curves, and a live FPS/engine HUD. |
+| `santa` | *unset* | `"on"` (~28s), `"frequent"` (~11s), or `"off"`. |
 | `santa-interval` | `"28"` | Seconds (`"0.6"`..`"3600"`) or `"nonstop"`, `"frequent"`, `"normal"`, `"rare"`, `"manual"`. |
-| `santa-reindeer` | `"3"` | `1` to `9` galloping reindeer led by Rudolph. |
-| `santa-elves` | `"2"` | `0` to `5` elves (`>= 3` attaches a towed wooden mini-toboggan). |
+| `santa-reindeer` | `"3"` | `1` to `9` reindeer led by Rudolph. |
+| `santa-elves` | `"2"` | `0` to `5` elves (`>= 3` attaches a towed wooden toboggan). |
 | `santa-speed` | `"1"` | `"0.2"`..`"25"` or `"chill"`, `"cozy"`, `"normal"`, `"fast"`, `"turbo"`, `"supersonic"`. |
 | `santa-gifts` | `"normal"` | `"normal"`, `"rain"`, `"rare"`, or `"off"`. |
-| `santa-scale` / `santa-message` | `"1"` / `""` | Convoy scale (`0.45..2.2`) and floating banner text. |
-| `theme` / `z-index` / `storage-key` | `"auto"` / `"9990"` | Theme detection, overlay z-index, and `localStorage` mode key (`"none"` disables). |
-| `telemetry-endpoint` / `telemetry-gtag` | `""` / `"false"` | Optional cookie-free `sendBeacon` URL (see [`examples/cloudflare-winter-almanac/`](examples/cloudflare-winter-almanac/)) and/or GA4 `snow_drift_summary` flush on page exit. |
+| `santa-scale` / `santa-message` | `"1"` / `""` | Convoy scale (`0.45..2.2`) and speech callout text. |
+| `theme` / `z-index` / `storage-key` | `"auto"` / `"9990"` | Theme mode, overlay `z-index`, and `localStorage` key (`"none"` disables storage). |
+| `telemetry-endpoint` / `telemetry-gtag` | `""` / `"false"` | Optional cookie-free `sendBeacon` URL (see [`examples/cloudflare-winter-almanac/`](examples/cloudflare-winter-almanac/)) and GA4 `snow_drift_summary` event on page exit. |
 
 ### Per-Element HTML Overrides
 
-- `data-snow-shape="circle | pill | flat"`: Override automatic `border-radius` shape classification.
-- `data-snow-max-height="16"`: Cap maximum snowdrift height (in CSS pixels) on a specific element.
-- `data-snow-chimney`: Attach a smoking winter chimney to this card when `chimneys` is enabled.
-- `data-snow-light` (and optional `data-snow-light-color="251, 191, 36"`): Emit a warm volumetric light cone when `lights` is enabled.
-- `data-snow-ignore`: Exclude a matched element from snow accumulation.
+- `data-snow-shape="circle | pill | flat"`: Override automatic `border-radius` shape detection.
+- `data-snow-max-height="16"`: Cap snowdrift height in CSS pixels on one element.
+- `data-snow-no-sag`: Skip automatic vertical sag on this element when `css-vars` is enabled.
+- `data-snow-chimney`: Attach a smoking brick chimney when `chimneys` is enabled.
+- `data-snow-light` (optional `data-snow-light-color="251, 191, 36"`): Emit a warm light cone when `lights` is enabled.
+- `data-snow-ignore`: Skip snow accumulation on a matched element.
 
 ---
 
@@ -163,7 +167,7 @@ Omit `controls` if you want to bind your own header buttons:
 ```js
 const snow = document.querySelector("snow-drift");
 
-// Open/close the 360-degree Radial Effects Wheel, switch language, or apply a preset
+// 360-degree Radial Effects Wheel, language, and presets
 snow.openMenu();
 snow.lang = "pl"; // "auto" | "en" | "pl" | "de" (or snow.cycleLang())
 snow.applyPreset("wonderland"); // "cozy" | "wonderland" | "arctic" | "minimal"
@@ -186,7 +190,7 @@ snow.flySanta({
 });
 snow.dropGift({ wake: true, count: 3 });
 
-// Events: snow-drift:change, :avalanche, :santa, :gift, :stats
+// Events: snow-drift:change, :lang, :avalanche, :santa, :gift, :stats
 console.log(snow.stats); // { flakesLanded, giftsUnwrapped, snowballsThrown, ... }
 snow.addEventListener("snow-drift:gift", (e) => {
   console.log("Gift:", e.detail.action, e.detail.x, e.detail.y);
@@ -197,7 +201,7 @@ snow.addEventListener("snow-drift:gift", (e) => {
 
 ## AI Coding Agents (`npx skills` & `llms.txt`)
 
-`snow-drift` ships with an official Agent Skill ([`skills/snow-drift/SKILL.md`](skills/snow-drift/SKILL.md)) and machine-readable [`llms.txt`](https://wojciehm.github.io/snow-drift/llms.txt):
+`snow-drift` includes an agent skill ([`skills/snow-drift/SKILL.md`](skills/snow-drift/SKILL.md)) and [`llms.txt`](https://wojciehm.github.io/snow-drift/llms.txt):
 
 ```bash
 npx skills add wojciehm/snow-drift
@@ -218,19 +222,19 @@ npm test
 
 ## Community & Contributing
 
-Contributions, physics improvements, new winter effects, and framework integration notes are very welcome!
+Pull requests for physics tweaks, new winter effects, translations (`src/i18n.js`), and framework integration fixes are welcome. Every PR runs automated Node 20/22/24 build, bundle-sync, zero-dependency, and unit tests before review.
 
 ### Find a Bug, Fund Open Source
 
-Spot a genuine physics glitch, rendering edge case, or weird mobile quirk in `<snow-drift>`? Open a reproducible [Bug Report](https://github.com/wojciehm/snow-drift/issues/new?template=bug_report.yml) and drop a link to an open-source project you care about. Once a month, I pick the best bug catch from the issue tracker and send a donation or GitHub Sponsorship to an open-source maintainer or project in your honor.
+Spot a physics glitch, rendering edge case, or mobile quirk in `<snow-drift>`? Open a reproducible [Bug Report](https://github.com/wojciehm/snow-drift/issues/new?template=bug_report.yml) and include a link to an open-source project you care about. Once a month, I pick the best bug catch from the issue tracker and send a donation or GitHub Sponsorship to an open-source maintainer or project in your honor.
 
 *(Known non-bug: mashing the present button until wrapped gifts rain out of an empty sky with no Santa in sight stays in on purpose.)*
 
-- **Contributing Guide & Architecture:** [`CONTRIBUTING.md`](CONTRIBUTING.md)
-- **Code of Conduct:** [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
-- **Accessibility Statement:** [`ACCESSIBILITY.md`](ACCESSIBILITY.md)
-- **Security Policy & Private Reporting:** [`SECURITY.md`](SECURITY.md)
-- **Open an Issue or Feature Proposal:** [GitHub Issue Forms](https://github.com/wojciehm/snow-drift/issues/new/choose)
+- Contributing Guide & Architecture: [`CONTRIBUTING.md`](CONTRIBUTING.md)
+- Code of Conduct: [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
+- Accessibility Statement: [`ACCESSIBILITY.md`](ACCESSIBILITY.md)
+- Security Policy & Private Reporting: [`SECURITY.md`](SECURITY.md)
+- Issues & Feature Proposals: [GitHub Issue Forms](https://github.com/wojciehm/snow-drift/issues/new/choose)
 
 ### Contributors
 
@@ -240,7 +244,7 @@ Spot a genuine physics glitch, rendering edge case, or weird mobile quirk in `<s
   </a>
 </p>
 
-- **[`@wojciehm`](https://github.com/wojciehm)** — Project creator, 1D DOM snowdrift physics engine, 360° Radial Effects Wheel & v2.0 winter sandbox
+- [`@wojciehm`](https://github.com/wojciehm): Project author and maintainer
 
 ---
 

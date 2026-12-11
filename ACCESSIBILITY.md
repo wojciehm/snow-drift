@@ -1,22 +1,16 @@
 # Accessibility Statement
 
-**`@wojcieh/snow-drift` (`<snow-drift>`)** is designed so seasonal visual effects never obstruct page content, assistive technologies, keyboard navigation, or motion-sensitive visitors.
+`<snow-drift>` adds decorative winter effects on top of a page without blocking text, screen readers, keyboard navigation, or motion-sensitive visitors.
 
-## Supported Practices & Built-In Safeguards
+## Safeguards
 
-- **`prefers-reduced-motion` Respected by Default:** When the visitor's operating system or browser requests `prefers-reduced-motion: reduce`, `<snow-drift>` automatically boots in `mode="off"` (and disables CSS spin/scale animations inside its Shadow DOM UI) unless explicitly overridden.
-- **Zero Pointer Obstruction on Decorative Layers:** All rendering canvases (`part="canvas"`, `part="parallax-canvas"`, `part="webgl-canvas"`) carry `aria-hidden="true"` and `pointer-events: none`, ensuring screen readers ignore particle layers and mouse/touch clicks pass unimpeded to underlying links, forms, and buttons.
-- **Full Keyboard Operability & Focus Retention:**
-  - Both built-in controls (`controls="radial"`) and bound Light-DOM controls (`[data-snow-drift-toggle]`, `[data-snow-drift-wheel]`) support `Tab`, `Enter`, and `Space` activation with live `aria-pressed` state synchronization.
-  - Inside the **360° Radial Effects Wheel**, all 7 SVG sector wedges, the central mode hub, presets, and contextual `.sd-chip` toggles feature explicit `:focus-visible` outlines and non-destructive in-place DOM updates so pressing `Space` or `Enter` never drops keyboard focus.
-  - Pressing `Escape` closes the open wheel cleanly without leaking to underlying host modals.
-- **Top-Layer & Small-Viewport Resilience:** The 360° Wheel renders via HTML5 Top Layer (`popover="manual"`) and adapts to compact viewports down to `320×568` and landscape mobile screens without clipping controls off-screen.
-- **Automatic Contrast & CSS Color Level 4 Detection:** `theme="auto"` inspects semantic theme attributes and computed backgrounds (including `rgb()`, `oklch()`, `oklab()`, `lab()`, and `display-p3`) to maintain legible contrast on light and dark pages, and `@media print` hides all snow layers automatically when printing.
+- **Reduced motion:** When the browser or OS reports `prefers-reduced-motion: reduce`, `<snow-drift>` starts in `mode="off"` and disables CSS spin and scale transitions in its Shadow DOM controls unless you explicitly set `respect-reduced-motion="false"`.
+- **Click and screen-reader pass-through:** Every rendering canvas (`part="canvas"`, `part="parallax-canvas"`, `part="webgl-canvas"`) sets `aria-hidden="true"` and `pointer-events: none`. Screen readers skip the particle layers, and clicks or taps go straight to the page's links, buttons, and inputs.
+- **Keyboard navigation:** Built-in controls (`controls="radial"`) and bound page buttons (`[data-snow-drift-toggle]`, `[data-snow-drift-wheel]`) work with `Tab`, `Enter`, and `Space` and keep `aria-pressed` synchronized. Inside the 360° Radial Effects Wheel, all 7 SVG sector wedges, the mode hub, presets, language switcher, and `.sd-chip` buttons expose `:focus-visible` rings and update in place so pressing `Space` or `Enter` keeps focus on the active button. Pressing `Escape` closes the wheel without closing host modals underneath.
+- **Small screens and zoom:** The wheel uses the HTML5 Top Layer (`popover="manual"`) when supported and fits viewports down to `320x568` as well as landscape phone screens without clipping buttons off-screen.
+- **Contrast and print:** `theme="auto"` reads theme attributes and computed backgrounds (`rgb()`, `oklch()`, `oklab()`, `lab()`, `display-p3`) to switch between dark-page and light-page palettes. `@media print` hides all canvases and controls when printing.
+- **Silent by default:** Web Audio sound effects (`audio`) and phone vibration (`haptics` / `gyro`) default to `false` and run only after a visitor turns them on.
 
-## Optional Audio & Haptics
+## Reporting Accessibility Issues
 
-- Procedural Web Audio synthesis (`audio`) and mobile vibration (`haptics` / `gyro`) are strictly **opt-in** (`false` by default) and remain silent until explicitly enabled by user gesture.
-
-## Reporting Accessibility Barriers
-
-If you encounter an accessibility issue (such as a focus trap, screen-reader announcement issue, contrast problem, or motion safeguard bug), please [open an issue](https://github.com/wojciehm/snow-drift/issues/new/choose).
+If you run into a focus trap, screen-reader issue, contrast problem, or motion bug, [open an issue](https://github.com/wojciehm/snow-drift/issues/new/choose).

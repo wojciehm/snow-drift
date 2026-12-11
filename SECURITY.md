@@ -2,21 +2,21 @@
 
 ## Supported Versions
 
-Security fixes are applied to the latest `2.x` release on the `main` branch:
+Security fixes land on the latest `2.x` release from `main`:
 
 | Version | Supported |
 | :--- | :---: |
-| `2.0.x` (latest release) | ✅ |
-| `< 2.0.0` | ❌ *(upgrade to `>= 2.0.8` recommended)* |
+| `2.1.x` (latest) | ✅ |
+| `< 2.1.0` | ❌ *(upgrade to `>= 2.1.1`)* |
 
-## Security Architecture
+## Design Notes
 
-- **Zero Runtime Supply-Chain Surface:** `@wojcieh/snow-drift` has `0` runtime npm dependencies and makes `0` external network requests at runtime.
-- **Shadow DOM Encapsulation & Safe Selectors:** Internal UI and `<canvas>` layers are isolated inside Shadow DOM, user-supplied CSS selectors (`surfaces`, `text-surfaces`, `toggle-selector`, `light-sources`, `chimneys`) are guarded against invalid selector exceptions, and attribute values are rendered via `textContent` rather than unsanitized HTML injection.
-- **OIDC Provenance Publishing:** Official npm releases are published via GitHub Actions OpenID Connect (OIDC) provenance without long-lived npm tokens.
+- `0` runtime npm dependencies and `0` outbound network calls unless the page author configures `telemetry-endpoint`.
+- Internal controls and `<canvas>` elements live inside Shadow DOM. User-provided CSS selectors (`surfaces`, `text-surfaces`, `toggle-selector`, `light-sources`, `chimneys`) wrap `querySelectorAll` in `try/catch`, and UI labels write via `textContent` rather than raw HTML.
+- npm releases publish from GitHub Actions with OpenID Connect (OIDC) provenance instead of long-lived npm tokens, and CI verifies that committed `dist/` files match a clean build from `src/`.
 
 ## Reporting a Vulnerability
 
-Please **do not** report security vulnerabilities (such as DOM XSS, Shadow DOM breakout, or prototype pollution vectors) in public GitHub issues.
+Do not post security vulnerabilities (such as DOM XSS, Shadow DOM escapes, or prototype pollution) in public issues.
 
-Instead, use **[GitHub Private Vulnerability Reporting](https://github.com/wojciehm/snow-drift/security/advisories/new)** on this repository to submit a confidential report directly to the maintainer. You can expect an initial response within 7 days.
+Submit a report through [GitHub Private Vulnerability Reporting](https://github.com/wojciehm/snow-drift/security/advisories/new). You will get an initial reply within 7 days.

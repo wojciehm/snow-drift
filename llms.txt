@@ -1,6 +1,6 @@
 # @wojcieh/snow-drift (<snow-drift>) v2.1.1
 
-> Zero-dependency (`43.7 KB` brotli / `50.4 KB` gzip) Web Component for realistic winter snowfall, 1D heightmap DOM snowdrifts, circular `border-radius` snow caps, glyph-contour headline drifts, a 360-degree SVG Radial Effects Wheel with built-in EN/PL/DE i18n (`lang`), icicles, wind cornices, Aurora Borealis, window frost, throwable snowballs, winter birds, smoking chimneys, procedural Santa sleigh + gifts, WebGL2 GPU crystal storm layer, and Web Audio synthesizer. SSR-safe and framework-agnostic.
+> Zero-dependency (`43.8 KB` brotli / `50.5 KB` gzip) Web Component for winter snowfall and 1D heightmap snowbanks on real DOM elements: circular `border-radius` snow caps, glyph-contour headline drifts, a 360-degree SVG Radial Effects Wheel with EN/PL/DE i18n (`lang`), icicles, wind cornices, Aurora Borealis, window frost, snowballs, winter birds, smoking chimneys, a Santa sleigh convoy with wrapped gifts, a WebGL2 crystal storm shader, and a Web Audio synthesizer. SSR-safe and framework-agnostic.
 
 - Repository: https://github.com/wojciehm/snow-drift
 - npm Package: https://www.npmjs.com/package/@wojcieh/snow-drift
@@ -39,10 +39,10 @@
 
 - Core: `mode` (`"normal"|"blizzard"|"light"|"off"`), `flake-style` (`"mixed"|"crystals"|"soft"|"dots"`), `surfaces`, `text-surfaces`, `floor`, `bury` (`"blizzard"|"always"|"off"`), `max-floor-height` (`"50vh"`, `"64px"`, etc.), `avalanches`, `interactive`, `density`, `wind`, `preseed`, `theme`, `z-index`, `storage-key`, `respect-reduced-motion`
 - Controls & i18n: `controls` (`"radial"` | `"pill"` | `"false"`), `controls-position`, `toggle-selector`, `lang` (`"auto"` | `"en"` | `"pl"` | `"de"`, plus `SnowDriftElement.registerLocale(code, dict)`)
-- Ice & Physics: `icicles`, `thaw` (`"off"|"cursor"|"ambient"`), `cornices`, `crust`, `scroll-physics`, `css-vars` (`--snow-load`, `--snow-drift-px`, `--snow-wind`), `persist` (`sessionStorage` cross-page continuity)
-- Atmosphere: `frost` (corner fern frost + cursor wipe), `lights` / `light-sources` (`[data-snow-light]`), `aurora` (Northern Lights + Diamond Dust), `almanac` (dawn/dusk solar snow tinting)
-- World & Santa: `snowballs` (pack from snowbanks & throw), `birds` (winter bullfinches & tits), `chimneys` (`[data-snow-chimney]`), `santa` (`"on"|"frequent"|"off"`), `santa-interval`, `santa-reindeer` (`1..9`), `santa-elves` (`0..5`), `santa-speed` (`"chill".."supersonic"`), `santa-gifts` (`"normal"|"rain"|"rare"|"off"`), `santa-scale`, `santa-message`
-- Lab & Engine: `audio` (Web Audio synth), `gyro` / `haptics` (mobile tilt/shake/vibrate), `parallax` (background canvas), `renderer` (`"2d"|"webgl"`), `xray` / `debug` (wireframe & FPS HUD)
+- Ice & Physics: `icicles`, `thaw` (`"off"|"cursor"|"ambient"`), `cornices`, `crust`, `scroll-physics`, `css-vars` (card sag + `--snow-load`, `--snow-drift-px`, `--snow-wind`), `persist` (`sessionStorage` page continuity)
+- Atmosphere: `frost` (corner fern frost + cursor wipe), `lights` / `light-sources` (`[data-snow-light]`), `aurora` (Northern Lights + Diamond Dust), `almanac` (dawn/dusk snow tinting)
+- World & Santa: `snowballs` (pack and throw), `birds` (winter bullfinches and blue tits), `chimneys` (`[data-snow-chimney]`), `santa` (`"on"|"frequent"|"off"`), `santa-interval`, `santa-reindeer` (`1..9`), `santa-elves` (`0..5`), `santa-speed` (`"chill".."supersonic"`), `santa-gifts` (`"normal"|"rain"|"rare"|"off"`), `santa-scale`, `santa-message`
+- Lab & Engine: `audio` (Web Audio synth), `gyro` / `haptics` (mobile tilt/shake/vibrate), `parallax` (two-plane bokeh canvas), `renderer` (`"2d"|"webgl"`), `xray` / `debug` (wireframe & FPS HUD), `telemetry-endpoint`, `telemetry-gtag`
 
 ## JavaScript Methods & CustomEvents
 

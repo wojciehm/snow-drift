@@ -6,11 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Build & Unit Tests (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         node: ["20", "22", "24"]
     steps:
@@ -20,4 +24,16 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - name: Enforce zero runtime dependencies
+        run: |
+          node -e '
+            const pkg = require("./package.json");
+            const deps = Object.keys(pkg.dependencies || {});
+            if (deps.length > 0) {
+              console.error("Runtime dependencies are not allowed:", deps);
+              process.exit(1);
+            }
+          '
       - run: npm test
+      - name: Verify committed dist/ matches clean build from src/
+        run: git diff --exit-code -- dist/ demo/snow-drift.min.js demo/llms.txt
