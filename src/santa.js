@@ -155,6 +155,38 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
   };
 }
 
+/**
+ * Updates scheduled gift drops mid-flight when santa-gifts changes dynamically.
+ */
+export function rescheduleFlightGifts(flight, rawMode, rng = Math.random) {
+  if (!flight || flight.done) return;
+  const giftMode = normalizeGiftMode(rawMode);
+  flight.giftMode = giftMode;
+  flight.dropXs = [];
+  flight.nextDropIdx = 0;
+  if (giftMode === "off") return;
+
+  const vw = flight.viewportW || 1280;
+  const sackX = flight.x - flight.dir * 23 * flight.scale;
+  const startBound =
+    flight.dir === 1 ? Math.max(70, sackX + 24) : Math.min(vw - 70, sackX - 24);
+  const endBound = flight.dir === 1 ? vw - 70 : 70;
+  const remSpan = (endBound - startBound) * flight.dir;
+  if (remSpan < 48) return;
+
+  const fullCount =
+    giftMode === "rain" ? 9 : giftMode === "rare" ? 1 : 3;
+  const frac = Math.min(1, remSpan / Math.max(120, vw - 140));
+  const count = Math.max(1, Math.round(fullCount * frac));
+
+  for (let i = 0; i < count; i++) {
+    const slotStart = startBound + flight.dir * ((remSpan * i) / count);
+    const slotSpan = (remSpan / count) * 0.82;
+    flight.dropXs.push(slotStart + flight.dir * rng() * slotSpan);
+  }
+  flight.dropXs.sort((a, b) => (flight.dir === 1 ? a - b : b - a));
+}
+
 export function createGiftObject(x, y, vx, vy, scale = 1, rng = Math.random) {
   const pal = GIFT_PALETTES[Math.floor(rng() * GIFT_PALETTES.length)];
   const size = (13.5 + rng() * 4.5) * Math.max(0.85, Math.min(1.4, scale));

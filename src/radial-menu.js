@@ -3,8 +3,11 @@
  * Renders 7 interactive annular SVG sectors around a central preset hub,
  * auto-clamped inside the viewport (and promoted to HTML5 Top Layer via
  * popover="manual" when supported so ancestor transforms/z-index never trap it),
- * paired with a non-destructive contextual toggle tray for the selected sector.
+ * paired with a non-destructive contextual toggle tray and live EN/PL/DE language switcher.
  */
+
+import { getLocaleDict, formatChipLabel } from "./i18n.js";
+import { clampSantaInt, normalizeGiftMode } from "./santa.js";
 
 const SECTORS = [
   { id: "snow", label: "Snow", icon: "❄" },
@@ -51,6 +54,13 @@ const SPEED_STEPS = [
   { key: "supersonic", num: 16 },
 ];
 
+const TEAM_STEPS = [
+  { reindeer: 1, elves: 0 },
+  { reindeer: 3, elves: 2 },
+  { reindeer: 6, elves: 3 },
+  { reindeer: 9, elves: 5 },
+];
+
 function polarToCartesian(cx, cy, r, angleDeg) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
   return {
@@ -90,7 +100,7 @@ export const RADIAL_MENU_CSS = `
 .sd-toggle:hover,.sd-wheel-trigger:hover{color:#38bdf8;background:rgba(56,189,248,.1)}
 .sd-dock-wrap[data-light=true] .sd-toggle:hover,.sd-dock-wrap[data-light=true] .sd-wheel-trigger:hover{color:#0284c7;background:rgba(2,132,199,.1)}
 .sd-toggle:active,.sd-wheel-trigger:active{transform:scale(.96)}
-.sd-toggle:focus-visible,.sd-wheel-trigger:focus-visible,.sd-chip:focus-visible,.sd-hub-btn:focus-visible,.sd-close-x:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+.sd-toggle:focus-visible,.sd-wheel-trigger:focus-visible,.sd-chip:focus-visible,.sd-hub-btn:focus-visible,.sd-close-x:focus-visible,.sd-lang-btn:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
 .sd-toggle svg,.sd-wheel-trigger svg{width:16px;height:16px;flex-shrink:0;opacity:.82}
 .sd-toggle[data-snow-active=true] svg{opacity:1;color:#38bdf8}
 .sd-dock-wrap[data-light=true] .sd-toggle[data-snow-active=true] svg{color:#0284c7}
@@ -125,14 +135,19 @@ export const RADIAL_MENU_CSS = `
 .sd-radial-overlay[data-light=true] .sd-hub-btn{background:#ffffff;color:#0f172a;border-color:rgba(2,132,199,.45);box-shadow:0 4px 14px rgba(15,23,42,.1)}
 .sd-hub-btn:hover{border-color:#38bdf8;transform:translate(-50%,-50%) scale(1.03)}
 .sd-hub-sub{font-size:9.5px;font-weight:500;opacity:.72;text-transform:uppercase;letter-spacing:.04em}
-.sd-tray{width:296px;max-width:calc(100vw - 24px);max-height:calc(100vh - 20px);overflow-y:auto;flex-shrink:0;padding:12px 14px;border-radius:14px;background:rgba(13,21,36,.95);border:1px solid rgba(148,179,214,.28);color:#e2e8f0;box-shadow:0 18px 42px rgba(2,6,23,.52);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font:500 12px/1.35 system-ui,-apple-system,sans-serif;pointer-events:auto}
+.sd-tray{width:308px;max-width:calc(100vw - 24px);max-height:calc(100vh - 20px);overflow-y:auto;flex-shrink:0;padding:12px 14px;border-radius:14px;background:rgba(13,21,36,.95);border:1px solid rgba(148,179,214,.28);color:#e2e8f0;box-shadow:0 18px 42px rgba(2,6,23,.52);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font:500 12px/1.35 system-ui,-apple-system,sans-serif;pointer-events:auto}
 .sd-radial-panel[data-compact=true] .sd-tray{padding:9px 11px}
-.sd-radial-panel[data-compact=true][data-dir=row] .sd-tray,.sd-radial-panel[data-compact=true][data-dir=row-reverse] .sd-tray{width:min(252px,calc(100vw - 232px))}
+.sd-radial-panel[data-compact=true][data-dir=row] .sd-tray,.sd-radial-panel[data-compact=true][data-dir=row-reverse] .sd-tray{width:min(256px,calc(100vw - 232px))}
 .sd-radial-overlay[data-light=true] .sd-tray{background:rgba(255,255,255,.95);color:#0f172a;border-color:rgba(30,58,95,.18);box-shadow:0 14px 34px rgba(15,23,42,.12)}
-.sd-tray-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)}
+.sd-tray-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)}
 .sd-radial-panel[data-compact=true] .sd-tray-head{margin-bottom:6px;padding-bottom:4px}
-.sd-tray-title{font-weight:700;font-size:12.5px;letter-spacing:-.01em;color:#38bdf8}
+.sd-tray-title{font-weight:700;font-size:12.5px;letter-spacing:-.01em;color:#38bdf8;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sd-radial-overlay[data-light=true] .sd-tray-title{color:#0284c7}
+.sd-tray-actions{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}
+.sd-lang-btn{display:inline-flex;align-items:center;gap:3px;border:1px solid rgba(148,163,184,.24);background:rgba(30,41,59,.55);color:inherit;font:700 10.5px/1 system-ui,-apple-system,sans-serif;padding:4px 7px;border-radius:6px;cursor:pointer;letter-spacing:.03em;transition:border-color .14s ease,color .14s ease}
+.sd-radial-overlay[data-light=true] .sd-lang-btn{background:rgba(241,245,249,.9);border-color:rgba(100,116,139,.24)}
+.sd-lang-btn:hover{border-color:#38bdf8;color:#38bdf8}
+.sd-radial-overlay[data-light=true] .sd-lang-btn:hover{border-color:#0284c7;color:#0284c7}
 .sd-close-x{border:0;background:transparent;color:inherit;opacity:.7;cursor:pointer;font-size:14px;padding:2px 6px;border-radius:6px}
 .sd-close-x:hover{opacity:1;background:rgba(148,163,184,.16)}
 .sd-presets{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
@@ -141,15 +156,17 @@ export const RADIAL_MENU_CSS = `
 .sd-radial-panel:not([data-compact=true]) .sd-tray-body{min-height:99px}
 .sd-radial-panel[data-compact=true] .sd-grid{gap:4px}
 .sd-chip{display:inline-flex;align-items:center;gap:5px;min-height:29px;padding:4px 9px;border-radius:8px;border:1px solid rgba(148,163,184,.24);background:rgba(30,41,59,.55);color:inherit;font:600 11.5px/1.1 inherit;cursor:pointer;white-space:nowrap;transition:border-color .14s ease,background-color .14s ease,color .14s ease}
-.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=flakes]{min-width:118px;justify-content:center}
-.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=max-cap]{min-width:94px;justify-content:center}
-.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-speed]{min-width:136px;justify-content:center}
-.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-gifts]{min-width:98px;justify-content:center}
+.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=flakes]{min-width:134px;justify-content:center}
+.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=max-cap]{min-width:102px;justify-content:center}
+.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-speed]{min-width:138px;justify-content:center}
+.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-gifts]{min-width:134px;justify-content:center}
+.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-team]{min-width:130px;justify-content:center}
 .sd-radial-panel[data-compact=true] .sd-chip{min-height:25px;padding:3px 7px;font-size:10.5px}
-.sd-radial-panel[data-compact=true] .sd-chip[data-chip=flakes]{min-width:102px;justify-content:center}
-.sd-radial-panel[data-compact=true] .sd-chip[data-chip=max-cap]{min-width:82px;justify-content:center}
-.sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-speed]{min-width:116px;justify-content:center}
-.sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-gifts]{min-width:84px;justify-content:center}
+.sd-radial-panel[data-compact=true] .sd-chip[data-chip=flakes]{min-width:114px;justify-content:center}
+.sd-radial-panel[data-compact=true] .sd-chip[data-chip=max-cap]{min-width:88px;justify-content:center}
+.sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-speed]{min-width:118px;justify-content:center}
+.sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-gifts]{min-width:114px;justify-content:center}
+.sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-team]{min-width:110px;justify-content:center}
 .sd-radial-overlay[data-light=true] .sd-chip{background:rgba(241,245,249,.9);border-color:rgba(100,116,139,.24)}
 .sd-chip:hover{border-color:#38bdf8}
 .sd-chip[aria-pressed=true]{background:rgba(56,189,248,.18);border-color:#38bdf8;color:#38bdf8}
@@ -169,11 +186,16 @@ export class RadialWheelController {
     this.overlay = null;
     this.panel = null;
     this.wheelBoxEl = null;
+    this.wheelSvgEl = null;
+    this.hubBtnEl = null;
     this.hubSubEl = null;
     this.hubModeEl = null;
     this.trayTitleEl = null;
     this.trayBodyEl = null;
+    this.langBtnEl = null;
+    this.closeBtnEl = null;
     this.sectorEls = new Map();
+    this.sectorLabelEls = new Map();
     this.dotEls = new Map();
     this.presetBtns = [];
 
@@ -232,7 +254,7 @@ export class RadialWheelController {
         <g data-sector-group="${sec.id}">
           <path class="sd-sector" data-sector="${sec.id}" tabindex="0" role="button" aria-label="${sec.label} effects" d="${d}"></path>
           <text class="sd-sector-icon" x="${iconPos.x.toFixed(1)}" y="${iconPos.y.toFixed(1)}">${sec.icon}</text>
-          <text class="sd-sector-label" x="${labelPos.x.toFixed(1)}" y="${labelPos.y.toFixed(1)}">${sec.label}</text>
+          <text class="sd-sector-label" data-sector-label="${sec.id}" x="${labelPos.x.toFixed(1)}" y="${labelPos.y.toFixed(1)}">${sec.label}</text>
           <circle class="sd-sector-dot" data-dot="${sec.id}" cx="${dotPos.x.toFixed(1)}" cy="${dotPos.y.toFixed(1)}" r="3"></circle>
         </g>
       `;
@@ -258,7 +280,10 @@ export class RadialWheelController {
           </div>
           <div class="sd-tray-head">
             <span class="sd-tray-title">Snow &amp; Engine</span>
-            <button type="button" class="sd-close-x" aria-label="Close effects wheel">✕</button>
+            <div class="sd-tray-actions">
+              <button type="button" class="sd-lang-btn" data-action="lang" title="Switch language (EN / PL / DE)">🌐 EN</button>
+              <button type="button" class="sd-close-x" aria-label="Close effects wheel">✕</button>
+            </div>
           </div>
           <div class="sd-grid sd-tray-body"></div>
         </div>
@@ -269,10 +294,14 @@ export class RadialWheelController {
     this.overlay = overlay;
     this.panel = overlay.querySelector(".sd-radial-panel");
     this.wheelBoxEl = overlay.querySelector(".sd-wheel-box");
+    this.wheelSvgEl = overlay.querySelector(".sd-wheel-svg");
+    this.hubBtnEl = overlay.querySelector(".sd-hub-btn");
     this.hubSubEl = overlay.querySelector(".sd-hub-sub");
     this.hubModeEl = overlay.querySelector(".sd-hub-mode");
     this.trayTitleEl = overlay.querySelector(".sd-tray-title");
     this.trayBodyEl = overlay.querySelector(".sd-tray-body");
+    this.langBtnEl = overlay.querySelector(".sd-lang-btn");
+    this.closeBtnEl = overlay.querySelector(".sd-close-x");
     this.presetBtns = Array.from(overlay.querySelectorAll("[data-preset]"));
 
     overlay.querySelectorAll(".sd-sector").forEach((el) => {
@@ -288,6 +317,10 @@ export class RadialWheelController {
           this.selectSector(id);
         }
       });
+    });
+
+    overlay.querySelectorAll(".sd-sector-label").forEach((el) => {
+      this.sectorLabelEls.set(el.getAttribute("data-sector-label"), el);
     });
 
     // Angular fallback for clicks landing on the wheel's outer rim, inner moat,
@@ -327,17 +360,28 @@ export class RadialWheelController {
       this.dotEls.set(el.getAttribute("data-dot"), el);
     });
 
-    overlay.querySelector(".sd-hub-btn").addEventListener("click", (e) => {
-      e.stopPropagation();
-      this._activePreset = null;
-      this.host.cycleMode();
-      this.syncUI();
-    });
+    if (this.hubBtnEl) {
+      this.hubBtnEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this._activePreset = null;
+        this.host.cycleMode();
+        this.syncUI();
+      });
+    }
 
-    overlay.querySelector(".sd-close-x").addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.close();
-    });
+    if (this.langBtnEl) {
+      this.langBtnEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.host.cycleLang();
+      });
+    }
+
+    if (this.closeBtnEl) {
+      this.closeBtnEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.close();
+      });
+    }
 
     this.presetBtns.forEach((btn) => {
       btn.addEventListener("click", (e) => {
@@ -457,7 +501,7 @@ export class RadialWheelController {
         this.panel.setAttribute("data-dir", "column");
       }
 
-      const panelW = this.panel.offsetWidth || (useRow ? (isCompact ? 468 : 572) : 296);
+      const panelW = this.panel.offsetWidth || (useRow ? (isCompact ? 472 : 584) : 308);
       const panelH = this.panel.offsetHeight || (useRow ? (isCompact ? 216 : 270) : 480);
 
       let left = vw - panelW - Math.max(margin, 12);
@@ -477,7 +521,7 @@ export class RadialWheelController {
       this._lockedTop = Math.round(top);
     } else {
       // Keep existing locked position, only clamping if sector height grew past viewport edge
-      const panelW = this.panel.offsetWidth || 296;
+      const panelW = this.panel.offsetWidth || 308;
       const panelH = this.panel.offsetHeight || 270;
       this._lockedLeft = Math.round(
         Math.max(margin, Math.min(vw - panelW - margin, this._lockedLeft))
@@ -638,6 +682,7 @@ export class RadialWheelController {
     const idx = values.indexOf(cur);
     const next = values[(idx + 1) % values.length];
     this.host.setAttribute(attr, next);
+    return next;
   }
 
   _cycleSantaSpeed() {
@@ -660,24 +705,80 @@ export class RadialWheelController {
     this.host.setAttribute("santa-speed", "1");
   }
 
+  _cycleSantaTeam() {
+    this._activePreset = null;
+    this._wakeIfPaused();
+    const curR = clampSantaInt(this.host.getAttribute("santa-reindeer"), 3, 1, 9);
+    const curE = clampSantaInt(this.host.getAttribute("santa-elves"), 2, 0, 5);
+    const idx = TEAM_STEPS.findIndex((t) => t.reindeer === curR && t.elves === curE);
+    const next =
+      idx !== -1
+        ? TEAM_STEPS[(idx + 1) % TEAM_STEPS.length]
+        : TEAM_STEPS.find((t) => t.reindeer > curR) || TEAM_STEPS[0];
+    this._batching = true;
+    try {
+      this.host.setAttribute("santa-reindeer", String(next.reindeer));
+      this.host.setAttribute("santa-elves", String(next.elves));
+    } finally {
+      this._batching = false;
+    }
+    this.syncUI();
+  }
+
   syncUI(forceReposition = false) {
     if (this._batching || !this.overlay || !this.isOpen) return;
     const h = this.host;
+    const lang = h.lang || "en";
+    const dict = getLocaleDict(lang);
+
     this.overlay.setAttribute("data-light", String(!h.isDark));
+
+    if (this.langBtnEl) {
+      this.langBtnEl.textContent = `🌐 ${lang.toUpperCase()}`;
+      this.langBtnEl.title = dict.langTitle;
+      this.langBtnEl.setAttribute("aria-label", dict.langTitle);
+    }
+    if (this.wheelSvgEl) {
+      this.wheelSvgEl.setAttribute("aria-label", dict.wheelSvgAria);
+    }
+    if (this.hubBtnEl) {
+      this.hubBtnEl.title = dict.hubTitle;
+    }
+    if (this.closeBtnEl) {
+      this.closeBtnEl.setAttribute("aria-label", dict.closeAria);
+    }
     if (this.hubModeEl) {
       const m = h.mode;
-      this.hubModeEl.textContent = m.charAt(0).toUpperCase() + m.slice(1);
+      this.hubModeEl.textContent =
+        dict.hubMode[m] || m.charAt(0).toUpperCase() + m.slice(1);
     }
     if (this.hubSubEl) {
-      this.hubSubEl.textContent = h.active ? "Mode" : "Paused";
+      this.hubSubEl.textContent = h.active ? dict.hubActive : dict.hubPaused;
+    }
+
+    for (let i = 0; i < SECTORS.length; i++) {
+      const id = SECTORS[i].id;
+      const secName = dict.sectors[id] || SECTORS[i].label;
+      const lblEl = this.sectorLabelEls.get(id);
+      if (lblEl && lblEl.textContent !== secName) {
+        lblEl.textContent = secName;
+      }
+      const pathEl = this.sectorEls.get(id);
+      if (pathEl) {
+        pathEl.setAttribute(
+          "aria-label",
+          (dict.sectorAria || "{label} effects").replace("{label}", secName)
+        );
+      }
     }
 
     for (let i = 0; i < this.presetBtns.length; i++) {
       const btn = this.presetBtns[i];
-      btn.setAttribute(
-        "aria-pressed",
-        String(btn.getAttribute("data-preset") === this._activePreset)
-      );
+      const pKey = btn.getAttribute("data-preset");
+      if (dict.presets[pKey] && btn.textContent !== dict.presets[pKey]) {
+        btn.textContent = dict.presets[pKey];
+      }
+      btn.setAttribute("aria-pressed", String(pKey === this._activePreset));
     }
 
     // Sector active indicator dots
@@ -718,110 +819,109 @@ export class RadialWheelController {
 
   _buildSectorItems(sec) {
     const h = this.host;
+    const lang = h.lang || "en";
+    const dict = getLocaleDict(lang);
     const items = [];
-    const add = (key, label, isOn, onClick, minW = "") => {
-      items.push({ key, label, isOn: Boolean(isOn), onClick, minW });
+    const add = (key, label, isOn, onClick) => {
+      items.push({ key, label, isOn: Boolean(isOn), onClick });
     };
 
+    if (this.trayTitleEl) {
+      this.trayTitleEl.textContent = dict.trayTitles[sec] || "";
+    }
+
     if (sec === "snow") {
-      this.trayTitleEl.textContent = "❄ Snowfall & Render Engine";
       const fStyle = (h.getAttribute("flake-style") || "mixed").trim().toLowerCase();
       add(
         "flakes",
-        `Flakes: ${fStyle}`,
+        formatChipLabel(lang, "flakes", dict.flakeVals[fStyle] || fStyle),
         true,
-        () => this._cycleAttr("flake-style", ["mixed", "crystals", "soft", "dots"], "mixed"),
-        "118px"
+        () => this._cycleAttr("flake-style", ["mixed", "crystals", "soft", "dots"], "mixed")
       );
       const rend = (h.getAttribute("renderer") || "2d").trim().toLowerCase();
-      add("webgl", "WebGL2 Storm", rend === "webgl", () => {
+      add("webgl", dict.chips.webgl, rend === "webgl", () => {
         this._activePreset = null;
         const next = rend === "webgl" ? "2d" : "webgl";
         if (next === "webgl") this._wakeIfPaused();
         h.setAttribute("renderer", next);
       });
-      add("parallax", "BG Parallax", this._isFlagOn("parallax"), () =>
+      add("parallax", dict.chips.parallax, this._isFlagOn("parallax"), () =>
         this._toggleAttr("parallax")
       );
-      add("persist", "Page Persist", this._isFlagOn("persist"), () =>
+      add("persist", dict.chips.persist, this._isFlagOn("persist"), () =>
         this._toggleAttr("persist")
       );
     } else if (sec === "ice") {
-      this.trayTitleEl.textContent = "🧊 Ice, Cornices & Drift Physics";
-      add("icicles", "Icicles", this._isFlagOn("icicles"), () =>
+      add("icicles", dict.chips.icicles, this._isFlagOn("icicles"), () =>
         this._toggleAttr("icicles")
       );
-      add("cornices", "Wind Cornices", this._isFlagOn("cornices"), () =>
+      add("cornices", dict.chips.cornices, this._isFlagOn("cornices"), () =>
         this._toggleAttr("cornices")
       );
-      add("crust", "Ice Crust", this._isFlagOn("crust"), () =>
+      add("crust", dict.chips.crust, this._isFlagOn("crust"), () =>
         this._toggleAttr("crust")
       );
-      add("scroll", "Scroll Shake", this._isFlagOn("scroll-physics", true), () =>
+      add("scroll", dict.chips.scroll, this._isFlagOn("scroll-physics", true), () =>
         this._toggleAttr("scroll-physics", true)
       );
-      add("css-vars", "CSS Card Sag", this._isFlagOn("css-vars"), () =>
+      add("css-vars", dict.chips["css-vars"], this._isFlagOn("css-vars"), () =>
         this._toggleAttr("css-vars")
       );
       const cap = (h.getAttribute("max-floor-height") || "50vh").trim();
       add(
         "max-cap",
-        `Max: ${cap}`,
+        formatChipLabel(lang, "max-cap", cap),
         true,
         () =>
           this._cycleAttr(
             "max-floor-height",
             ["64px", "25vh", "50vh", "75vh", "100vh"],
             "50vh"
-          ),
-        "94px"
+          )
       );
     } else if (sec === "thaw") {
-      this.trayTitleEl.textContent = "🔥 Thaw & Warm Steam";
       const cur = this._normalizedThaw();
-      add("thaw-off", "Thaw: Off", cur === "off", () => {
+      add("thaw-off", dict.chips["thaw-off"], cur === "off", () => {
         this._activePreset = null;
         h.setAttribute("thaw", "off");
       });
-      add("thaw-cursor", "Warm Cursor", cur === "cursor", () => {
+      add("thaw-cursor", dict.chips["thaw-cursor"], cur === "cursor", () => {
         this._activePreset = null;
         const next = cur === "cursor" ? "off" : "cursor";
         if (next !== "off") this._wakeIfPaused();
         h.setAttribute("thaw", next);
       });
-      add("thaw-ambient", "Full Ambient Melt", cur === "ambient", () => {
+      add("thaw-ambient", dict.chips["thaw-ambient"], cur === "ambient", () => {
         this._activePreset = null;
         const next = cur === "ambient" ? "off" : "ambient";
         if (next !== "off") this._wakeIfPaused();
         h.setAttribute("thaw", next);
       });
-      add("clear-drifts", "Clear All Drifts", false, () => h.clearDrifts());
+      add("clear-drifts", dict.chips["clear-drifts"], false, () => h.clearDrifts());
     } else if (sec === "sky") {
-      this.trayTitleEl.textContent = "🌌 Frost, Aurora & Winter Light";
-      add("frost", "Corner Frost", this._isFlagOn("frost"), () =>
+      add("frost", dict.chips.frost, this._isFlagOn("frost"), () =>
         this._toggleAttr("frost")
       );
-      add("aurora", "Aurora & Glints", this._isFlagOn("aurora"), () =>
+      add("aurora", dict.chips.aurora, this._isFlagOn("aurora"), () =>
         this._toggleAttr("aurora")
       );
       const lightsOn = this._isLightsOn();
-      add("lights", "Light Cones", lightsOn, () => {
+      add("lights", dict.chips.lights, lightsOn, () => {
         this._activePreset = null;
         const next = !lightsOn;
         if (next) this._wakeIfPaused();
         h.setAttribute("lights", String(next));
       });
-      add("almanac", "Dusk Almanac", this._isFlagOn("almanac"), () =>
+      add("almanac", dict.chips.almanac, this._isFlagOn("almanac"), () =>
         this._toggleAttr("almanac")
       );
     } else if (sec === "santa") {
-      this.trayTitleEl.textContent = "🎅 Santa Sleigh, Gifts & Chimneys";
       const sOn = this._isFlagOn("santa");
       const rawSanta = (h.getAttribute("santa") || "").trim();
       if (sOn && rawSanta && !["off", "false", "0", "no"].includes(rawSanta.toLowerCase())) {
         this._lastSantaVal = rawSanta;
       }
-      add("auto-sleigh", "Auto Sleigh", sOn, () => {
+      add("auto-sleigh", dict.chips["auto-sleigh"], sOn, () => {
         this._activePreset = null;
         if (sOn) {
           h.setAttribute("santa", "off");
@@ -830,22 +930,46 @@ export class RadialWheelController {
           h.setAttribute("santa", this._lastSantaVal || "on");
         }
       });
-      add("fly-now", "Fly Now!", false, () => h.flySanta({ wake: true }));
-      const spd = (h.getAttribute("santa-speed") || "1").trim();
-      add(
-        "santa-speed",
-        `Speed: ${spd}`,
-        true,
-        () => this._cycleSantaSpeed(),
-        "136px"
-      );
-      const gMode = (h.getAttribute("santa-gifts") || "normal").trim().toLowerCase();
+      add("fly-now", dict.chips["fly-now"], false, () => h.flySanta({ wake: true }));
+      add("drop-gifts", dict.chips["drop-gifts"], false, () => {
+        if (normalizeGiftMode(h.getAttribute("santa-gifts") ?? "normal") === "off") {
+          h.setAttribute("santa-gifts", "normal");
+        }
+        h.dropGift({ wake: true, count: 3 });
+      });
+      const gMode = normalizeGiftMode(h.getAttribute("santa-gifts") ?? "normal");
       add(
         "santa-gifts",
-        `Gifts: ${gMode}`,
+        formatChipLabel(lang, "santa-gifts", dict.giftVals[gMode] || gMode),
         gMode !== "off",
-        () => this._cycleAttr("santa-gifts", ["normal", "rain", "rare", "off"], "normal"),
-        "98px"
+        () => {
+          const next = this._cycleAttr(
+            "santa-gifts",
+            ["normal", "rain", "rare", "off"],
+            gMode
+          );
+          // Instant visual preview drop when switching to rain or normal!
+          if ((next === "rain" || next === "normal") && !h.santaFlying) {
+            h.dropGift({ wake: true, count: next === "rain" ? 4 : 2 });
+          }
+        }
+      );
+      const rawSpd = (h.getAttribute("santa-speed") || "1").trim().toLowerCase();
+      const spdAlias = rawSpd === "normal" ? "1" : rawSpd === "slow" ? "chill" : rawSpd;
+      const spdLabel = dict.speedVals[spdAlias] || rawSpd;
+      add(
+        "santa-speed",
+        formatChipLabel(lang, "santa-speed", spdLabel),
+        true,
+        () => this._cycleSantaSpeed()
+      );
+      const curR = clampSantaInt(h.getAttribute("santa-reindeer"), 3, 1, 9);
+      const curE = clampSantaInt(h.getAttribute("santa-elves"), 2, 0, 5);
+      add(
+        "santa-team",
+        formatChipLabel(lang, "santa-team", `${curR}🦌 ${curE}🧝`),
+        true,
+        () => this._cycleSantaTeam()
       );
       const chimOn = this._isFlagOn("chimneys");
       const rawChim = (h.getAttribute("chimneys") || "").trim();
@@ -856,7 +980,7 @@ export class RadialWheelController {
       ) {
         this._lastChimneysVal = rawChim;
       }
-      add("chimneys", "Chimneys", chimOn, () => {
+      add("chimneys", dict.chips.chimneys, chimOn, () => {
         this._activePreset = null;
         if (chimOn) {
           h.setAttribute("chimneys", "false");
@@ -866,18 +990,17 @@ export class RadialWheelController {
         }
       });
     } else if (sec === "world") {
-      this.trayTitleEl.textContent = "⛄ Snowballs & Winter Birds";
-      add("snowballs", "Throw Snowballs", this._isFlagOn("snowballs"), () =>
+      add("snowballs", dict.chips.snowballs, this._isFlagOn("snowballs"), () =>
         this._toggleAttr("snowballs")
       );
-      add("birds", "Winter Birds", this._isFlagOn("birds"), () =>
+      add("birds", dict.chips.birds, this._isFlagOn("birds"), () =>
         this._toggleAttr("birds")
       );
-      add("pack-snow", "Pack Fresh Snow", false, () => {
+      add("pack-snow", dict.chips["pack-snow"], false, () => {
         this._wakeIfPaused();
         h.seedDrifts(0.8);
       });
-      add("avalanche", "Trigger Avalanche", false, () => {
+      add("avalanche", dict.chips.avalanche, false, () => {
         this._wakeIfPaused();
         let count = h.triggerAvalanche("all");
         if (count === 0) {
@@ -886,12 +1009,11 @@ export class RadialWheelController {
         }
       });
     } else if (sec === "lab") {
-      this.trayTitleEl.textContent = "🔊 Audio Synth, Mobile & X-Ray";
-      add("audio", "Web Audio Synth", this._isFlagOn("audio"), () =>
+      add("audio", dict.chips.audio, this._isFlagOn("audio"), () =>
         this._toggleAttr("audio")
       );
       const gyroOn = this._isGyroOrHapticsOn();
-      add("gyro", "Mobile Gyro & Haptics", gyroOn, () => {
+      add("gyro", dict.chips.gyro, gyroOn, () => {
         this._activePreset = null;
         const next = !gyroOn;
         if (next) this._wakeIfPaused();
@@ -907,7 +1029,7 @@ export class RadialWheelController {
         this.syncUI();
       });
       const xrayOn = this._isXrayOn();
-      add("xray", "Physics X-Ray HUD", xrayOn, () => {
+      add("xray", dict.chips.xray, xrayOn, () => {
         this._activePreset = null;
         const next = !xrayOn;
         if (next) this._wakeIfPaused();

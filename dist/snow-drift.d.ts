@@ -4,6 +4,7 @@ export type SnowDriftGiftMode = "normal" | "rare" | "rain" | "off";
 export type SnowDriftThawMode = "off" | "cursor" | "ambient";
 export type SnowDriftRendererMode = "2d" | "webgl";
 export type SnowDriftPreset = "cozy" | "wonderland" | "arctic" | "minimal";
+export type SnowDriftLang = "auto" | "en" | "pl" | "de" | (string & {});
 export type SnowDriftTheme = "auto" | "dark" | "light";
 export type SnowDriftSurfaceShape = "flat" | "pill" | "circle" | "text";
 export type SnowDriftControlsPosition =
@@ -73,14 +74,18 @@ export interface SnowDriftStats {
 
 export declare class SnowDriftElement extends HTMLElement {
   static readonly observedAttributes: readonly string[];
+  static readonly supportedLangs: readonly string[];
+  static registerLocale(code: string, dict: Record<string, unknown>): boolean;
 
   mode: SnowDriftMode;
+  lang: SnowDriftLang;
   readonly active: boolean;
   readonly isDark: boolean;
   readonly santaFlying: boolean;
   readonly stats: SnowDriftStats;
 
   cycleMode(): SnowDriftMode;
+  cycleLang(): string;
   wakeFromWheel(): void;
   recordWheelOpen(): void;
   flushTelemetry(): Record<string, unknown> | null;
@@ -125,6 +130,17 @@ export declare function parseSantaInterval(
 export declare const BIN_PX: number;
 export declare const MODES: readonly SnowDriftMode[];
 export declare const FLAKE_STYLES: readonly SnowDriftFlakeStyle[];
+export declare const SUPPORTED_LANGS: readonly string[];
+export declare function registerLocale(
+  code: string,
+  dict: Record<string, unknown>
+): boolean;
+export declare function resolveSnowLang(opts?: {
+  savedLang?: string;
+  attrLang?: string | null;
+  docLang?: string;
+  navLang?: string;
+}): string;
 
 declare global {
   interface HTMLElementTagNameMap {
@@ -133,6 +149,7 @@ declare global {
 
   interface GlobalEventHandlersEventMap {
     "snow-drift:change": CustomEvent<SnowDriftChangeEventDetail>;
+    "snow-drift:lang": CustomEvent<{ lang: string }>;
     "snow-drift:avalanche": CustomEvent<SnowDriftAvalancheEventDetail>;
     "snow-drift:santa": CustomEvent<SnowDriftSantaEventDetail>;
     "snow-drift:gift": CustomEvent<SnowDriftGiftEventDetail>;

@@ -30,9 +30,17 @@ import {
   parseSantaSpeed,
   parseSantaInterval,
   createSantaFlight,
+  rescheduleFlightGifts,
   stepSantaFlight,
   stepSantaDust,
 } from "../src/santa.js";
+import {
+  SUPPORTED_LANGS,
+  registerLocale,
+  resolveSnowLang,
+  getLocaleDict,
+  formatChipLabel,
+} from "../src/i18n.js";
 import {
   FLAKE_STYLES,
   normalizeFlakeStyle,
@@ -498,16 +506,55 @@ test("v2.0.8 CSS Color 4 oklch/oklab/lab luminance & [data-snow-drift-wheel] sno
   assert.equal(isInteractiveTarget(divToggle), true);
 });
 
-test("Dist artifacts exist and minified v2.0.8 bundle stays under 46 KB gzip budget", async () => {
+test("v2.1.0 Multi-language i18n (EN/PL/DE + registerLocale) & mid-flight gift rescheduling", () => {
+  assert.deepEqual(SUPPORTED_LANGS.slice(0, 3), ["en", "pl", "de"]);
+  assert.equal(resolveSnowLang({ attrLang: "pl-PL", docLang: "en" }), "pl");
+  assert.equal(resolveSnowLang({ attrLang: "auto", docLang: "pl", navLang: "en-US" }), "pl");
+  assert.equal(resolveSnowLang({ attrLang: "", docLang: "", navLang: "de-DE" }), "de");
+  assert.equal(resolveSnowLang({ savedLang: "de", attrLang: "pl", docLang: "en" }), "de");
+  assert.equal(resolveSnowLang({ attrLang: "unknown", docLang: "xx" }), "en");
+
+  const pl = getLocaleDict("pl");
+  assert.equal(pl.modeLabel.light, "Śnieg: Lekki");
+  assert.equal(pl.modeLabel.normal, "Śnieg: Normalny");
+  assert.equal(pl.chips["thaw-off"], "Odwilż: Wyłączona");
+  assert.equal(pl.chips["drop-gifts"], "Zrzuć prezenty! 🎁");
+  assert.equal(formatChipLabel("pl", "santa-gifts", pl.giftVals.rain), "Prezenty: deszcz");
+
+  const de = getLocaleDict("de");
+  assert.equal(de.modeLabel.light, "Schnee: Leicht");
+  assert.equal(de.chips["drop-gifts"], "Geschenke abwerfen! 🎁");
+
+  assert.equal(
+    registerLocale("es", { modeLabel: { normal: "Nieve: Normal" } }),
+    true
+  );
+  assert.equal(getLocaleDict("es-ES").modeLabel.normal, "Nieve: Normal");
+  assert.equal(getLocaleDict("es").modeLabel.blizzard, "Snow: Blizzard");
+
+  // Mid-flight gift rescheduling
+  const flight = createSantaFlight(1280, 720, { direction: "right", gifts: "off" }, () => 0.4);
+  flight.x = 300;
+  assert.equal(flight.dropXs.length, 0);
+  rescheduleFlightGifts(flight, "rain", () => 0.4);
+  assert.ok(flight.dropXs.length >= 4, `Expected remaining rain drops, got ${flight.dropXs.length}`);
+  assert.ok(flight.dropXs[0] > 270, "Scheduled drops lie ahead of current sleigh position");
+  rescheduleFlightGifts(flight, "off");
+  assert.equal(flight.dropXs.length, 0);
+});
+
+test("Dist artifacts exist and minified v2.1.0 bundle stays under 50 KB gzip budget", async () => {
   const esmMod = await import("../dist/snow-drift.js");
   assert.ok(
     esmMod.SnowDriftElement.observedAttributes.includes("icicles") &&
       esmMod.SnowDriftElement.observedAttributes.includes("xray") &&
       esmMod.SnowDriftElement.observedAttributes.includes("snowballs") &&
+      esmMod.SnowDriftElement.observedAttributes.includes("lang") &&
       esmMod.SnowDriftElement.observedAttributes.includes("telemetry-endpoint") &&
       esmMod.SnowDriftElement.observedAttributes.includes("telemetry-gtag"),
-    "v2.0.9 attributes are registered on SnowDriftElement"
+    "v2.1.0 attributes are registered on SnowDriftElement"
   );
+  assert.equal(typeof esmMod.SnowDriftElement.registerLocale, "function");
 
   for (const rel of [
     "dist/snow-drift.js",
@@ -523,7 +570,7 @@ test("Dist artifacts exist and minified v2.0.8 bundle stays under 46 KB gzip bud
   const minBytes = readFileSync(resolve(root, "dist/snow-drift.min.js"));
   const gzBytes = gzipSync(minBytes, { level: 9 });
   assert.ok(
-    gzBytes.length < 46 * 1024,
-    `Expected gzipped bundle < 46 KB, got ${gzBytes.length} bytes`
+    gzBytes.length < 50 * 1024,
+    `Expected gzipped bundle < 50 KB, got ${gzBytes.length} bytes`
   );
 });

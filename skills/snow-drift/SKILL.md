@@ -68,7 +68,7 @@ Place `<snow-drift>` once near the end of `<body>`:
 
 ## Attributes Reference
 
-- **Core & Failsafe:** `mode` (`"normal"|"blizzard"|"light"|"off"`), `flake-style` (`"mixed"|"crystals"|"soft"|"dots"`), `surfaces`, `text-surfaces`, `floor` (`"true"|"false"`), `bury` (`"blizzard"|"always"|"off"`), `max-floor-height` (`"50vh"`, `"64px"`, `"100vh"`), `avalanches`, `interactive`, `density`, `wind`, `preseed`, `controls` (`"radial"|"pill"|"false"`), `controls-position`, `theme`, `z-index`, `storage-key`, `respect-reduced-motion`
+- **Core & Failsafe:** `mode` (`"normal"|"blizzard"|"light"|"off"`), `lang` (`"auto"|"en"|"pl"|"de"`, auto-detects `<html lang>` + live `🌐` wheel switcher), `flake-style` (`"mixed"|"crystals"|"soft"|"dots"`), `surfaces`, `text-surfaces`, `floor` (`"true"|"false"`), `bury` (`"blizzard"|"always"|"off"`), `max-floor-height` (`"50vh"`, `"64px"`, `"100vh"`), `avalanches`, `interactive`, `density`, `wind`, `preseed`, `controls` (`"radial"|"pill"|"false"`), `controls-position`, `theme`, `z-index`, `storage-key`, `respect-reduced-motion`
 - **Ice & Physics:** `icicles` (`#1`), `thaw` (`"off"|"cursor"|"ambient"`, `#2`), `cornices` (`#3`), `crust` (`#4`), `scroll-physics` (`#8`), `css-vars` (`--snow-load`, `--snow-drift-px`, `--snow-wind`, `#14`), `persist` (`sessionStorage` cross-page state, `#15`)
 - **Sky & Optics:** `frost` (corner fern frost + cursor wipe, `#5`), `lights` / `light-sources` (`[data-snow-light]`, `#6`), `aurora` (Northern Lights + Diamond Dust, `#7`), `almanac` (dawn/dusk solar snow tinting, `#16`)
 - **World & Santa:** `snowballs` (pack from drifts & throw, `#9`), `birds` (bullfinches & tits, `#11`), `chimneys` (`[data-snow-chimney]`, `#12`), `santa` (`"on"|"frequent"|"off"`), `santa-interval`, `santa-reindeer` (`1..9`), `santa-elves` (`0..5`), `santa-speed` (`"chill".."supersonic"`), `santa-gifts` (`"normal"|"rain"|"rare"|"off"`), `santa-scale`, `santa-message`
@@ -81,6 +81,7 @@ Place `<snow-drift>` once near the end of `<body>`:
 const snow = document.querySelector("snow-drift");
 
 snow.openMenu();
+snow.lang = "pl"; // or snow.cycleLang() / SnowDriftElement.registerLocale(...)
 snow.applyPreset("wonderland"); // "cozy" | "wonderland" | "arctic" | "minimal"
 snow.mode = "blizzard";
 snow.cycleMode();

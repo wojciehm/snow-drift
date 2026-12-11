@@ -23,6 +23,7 @@ import {
   normalizeGiftMode,
   createGiftObject,
   createSantaFlight,
+  rescheduleFlightGifts,
   stepSantaFlight,
   stepSantaDust,
   drawSantaDust,
@@ -67,19 +68,19 @@ import {
   DIAL_ICON_SVG,
   RadialWheelController,
 } from "./radial-menu.js";
+import {
+  SUPPORTED_LANGS,
+  normalizeLangCode,
+  registerLocale,
+  resolveSnowLang,
+  getLocaleDict,
+} from "./i18n.js";
 
 const DEFAULT_STORAGE_KEY = "snow-drift-mode";
 const PERSIST_SESSION_KEY = "snow-drift-persist-v2";
 const PERSIST_PREF_KEY = "snow-drift-persist-enabled";
 const MAX_POOL = 360;
 const MAX_CHUNKS = 280;
-
-const MODE_LABELS = {
-  normal: "Snow: Normal",
-  blizzard: "Snow: Blizzard",
-  light: "Snow: Light",
-  off: "Snow: Off",
-};
 
 const SNOWFLAKE_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M4.93 4.93l14.14 14.14M2 12h20M4.93 19.07L19.07 4.93"/><path d="m10 4 2 2 2-2M10 20l2-2 2 2M4 10l2 2-2 2M20 10l-2 2 2 2"/></svg>`;
 
@@ -243,9 +244,18 @@ export class SnowDriftElement extends BaseElement {
       "renderer",
       "xray",
       "debug",
+      "lang",
       "telemetry-endpoint",
       "telemetry-gtag",
     ];
+  }
+
+  static registerLocale(code, dict) {
+    return registerLocale(code, dict);
+  }
+
+  static get supportedLangs() {
+    return [...SUPPORTED_LANGS];
   }
 
   constructor() {
@@ -299,10 +309,13 @@ export class SnowDriftElement extends BaseElement {
 
     this._currentMode = "normal";
     this._lastActiveMode = "normal";
+    this._userLang = "";
+    this._resolvedLang = "en";
     this._isDark = true;
     this._lastCssWind = "";
     this._syncingInitMode = false;
     this._syncingPersistAttr = false;
+    this._syncingLangAttr = false;
     this._themeObserver = null;
     this._connected = false;
     this._didPreseed = false;
@@ -393,6 +406,7 @@ export class SnowDriftElement extends BaseElement {
 
     this._syncZIndex();
     this._syncControlsVisibility(false);
+    this._resolveLangState(true);
     this._resolveInitialMode();
     this._updateThemeState(true);
     this._syncToggleAttributes();
@@ -415,15 +429,31 @@ export class SnowDriftElement extends BaseElement {
     document.addEventListener("contextmenu", this._onDocContextMenu);
 
     if (typeof MutationObserver !== "undefined") {
-      this._themeObserver = new MutationObserver(() => this._updateThemeState());
+      this._themeObserver = new MutationObserver((mutations) => {
+        this._updateThemeState();
+        for (let i = 0; i < mutations.length; i++) {
+          if (mutations[i].attributeName === "lang") {
+            this._resolveLangState(false);
+            break;
+          }
+        }
+      });
       this._themeObserver.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ["class", "data-theme", "data-scheme", "data-color-mode", "data-bs-theme", "style"],
+        attributeFilter: [
+          "class",
+          "data-theme",
+          "data-scheme",
+          "data-color-mode",
+          "data-bs-theme",
+          "style",
+          "lang",
+        ],
       });
       if (document.body) {
         this._themeObserver.observe(document.body, {
           attributes: true,
-          attributeFilter: ["class", "data-theme", "data-scheme", "style"],
+          attributeFilter: ["class", "data-theme", "data-scheme", "style", "lang"],
         });
       }
     }
@@ -532,6 +562,12 @@ export class SnowDriftElement extends BaseElement {
       case "toggle-selector":
         this._syncToggleAttributes();
         break;
+      case "lang":
+        if (!this._syncingLangAttr) {
+          this._userLang = "";
+          this._resolveLangState(false);
+        }
+        break;
       case "theme":
         this._updateThemeState(true);
         break;
@@ -559,6 +595,23 @@ export class SnowDriftElement extends BaseElement {
       case "santa-interval":
         this._scheduleNextSanta(true);
         break;
+      case "santa-reindeer":
+      case "santa-elves":
+        if (this._santaFlight && !this._santaFlight.done) {
+          this._santaFlight.reindeer = clampSantaInt(
+            this.getAttribute("santa-reindeer"),
+            3,
+            1,
+            9
+          );
+          this._santaFlight.elves = clampSantaInt(
+            this.getAttribute("santa-elves"),
+            2,
+            0,
+            5
+          );
+        }
+        break;
       case "santa-speed":
         if (this._santaFlight && !this._santaFlight.done) {
           const nextMult = parseSantaSpeed(newVal, 1);
@@ -571,6 +624,9 @@ export class SnowDriftElement extends BaseElement {
       case "santa-gifts":
         if (newVal && normalizeGiftMode(newVal) === "off") {
           this._santaGifts.length = 0;
+        }
+        if (this._santaFlight && !this._santaFlight.done) {
+          rescheduleFlightGifts(this._santaFlight, newVal ?? "normal");
         }
         break;
       case "audio":
@@ -617,6 +673,68 @@ export class SnowDriftElement extends BaseElement {
     const clean = String(nextMode || "").trim().toLowerCase();
     if (!MODES.includes(clean)) return;
     this._setModeInternal(clean, true, true);
+  }
+
+  get lang() {
+    if (!this._connected && typeof document !== "undefined") {
+      return resolveSnowLang({
+        savedLang: this._userLang,
+        attrLang: this.getAttribute("lang"),
+        docLang:
+          (document.documentElement && document.documentElement.getAttribute("lang")) ||
+          (document.body && document.body.getAttribute("lang")) ||
+          "",
+        navLang: typeof navigator !== "undefined" ? navigator.language : "",
+      });
+    }
+    return this._resolvedLang || "en";
+  }
+
+  set lang(nextLang) {
+    const raw = String(nextLang || "auto").trim().toLowerCase();
+    this._userLang = "";
+    const key = this._storageKey;
+    if (key && typeof localStorage !== "undefined") {
+      try {
+        if (raw === "auto" || !raw) {
+          localStorage.removeItem(`${key}-lang`);
+        } else {
+          const norm = normalizeLangCode(raw);
+          if (norm) localStorage.setItem(`${key}-lang`, norm);
+        }
+      } catch (_) {}
+    }
+    this._syncingLangAttr = true;
+    if (!raw) this.removeAttribute("lang");
+    else this.setAttribute("lang", raw);
+    this._syncingLangAttr = false;
+    this._resolveLangState(false);
+  }
+
+  cycleLang() {
+    const cur = this.lang;
+    const idx = SUPPORTED_LANGS.indexOf(cur);
+    const next = SUPPORTED_LANGS[(idx + 1) % SUPPORTED_LANGS.length] || "en";
+    this._userLang = next;
+    const key = this._storageKey;
+    if (key && typeof localStorage !== "undefined") {
+      try {
+        localStorage.setItem(`${key}-lang`, next);
+      } catch (_) {}
+    }
+    this._resolvedLang = next;
+    this._syncToggleAttributes();
+    if (this._radial && this._radial.isOpen) {
+      this._radial.syncUI();
+    }
+    this.dispatchEvent(
+      new CustomEvent("snow-drift:lang", {
+        bubbles: true,
+        composed: true,
+        detail: { lang: next },
+      })
+    );
+    return next;
   }
 
   get active() {
@@ -1152,7 +1270,8 @@ export class SnowDriftElement extends BaseElement {
         const s = list[i];
         if (!s.el || s.shape === "text") continue;
         const maxSnow = this._surfaceMaxSnow(s);
-        const loadStr = Math.min(1, maxSnow / Math.max(1, s.maxH)).toFixed(3);
+        const loadNum = Math.min(1, maxSnow / Math.max(1, s.maxH));
+        const loadStr = loadNum.toFixed(3);
         const pxStr = `${Math.round(maxSnow)}px`;
         if (s.el.__snowLastLoad !== loadStr) {
           s.el.style.setProperty("--snow-load", loadStr);
@@ -1161,6 +1280,25 @@ export class SnowDriftElement extends BaseElement {
         if (s.el.__snowLastPx !== pxStr) {
           s.el.style.setProperty("--snow-drift-px", pxStr);
           s.el.__snowLastPx = pxStr;
+        }
+        const elemH = s.bottom - s.top;
+        const canSag =
+          !s.isSticky &&
+          elemH <= Math.max(440, this._h * 0.65) &&
+          !s.el.hasAttribute("data-snow-no-sag") &&
+          (!s.el.querySelector ||
+            !s.el.querySelector("[data-snow-drift-toggle], [data-snow-drift-wheel]"));
+        if (canSag && loadNum > 0.02) {
+          const sagStr = `0 ${(loadNum * 5.5).toFixed(2)}px`;
+          if (s.el.__snowLastSag !== sagStr) {
+            s.el.style.setProperty("translate", sagStr);
+            s.el.__snowLastSag = sagStr;
+            s.el.__snowSagApplied = true;
+          }
+        } else if (s.el.__snowSagApplied) {
+          s.el.style.removeProperty("translate");
+          s.el.__snowLastSag = "";
+          s.el.__snowSagApplied = false;
         }
         s.el.__snowCssTagged = true;
       }
@@ -1336,6 +1474,11 @@ export class SnowDriftElement extends BaseElement {
       if (el && el.__snowCssTagged && el.style) {
         el.style.removeProperty("--snow-load");
         el.style.removeProperty("--snow-drift-px");
+        if (el.__snowSagApplied) {
+          el.style.removeProperty("translate");
+          el.__snowLastSag = "";
+          el.__snowSagApplied = false;
+        }
         el.__snowLastLoad = "";
         el.__snowLastPx = "";
         el.__snowCssTagged = false;
@@ -1595,6 +1738,39 @@ export class SnowDriftElement extends BaseElement {
     }
   }
 
+  _resolveLangState(fromConnected = false) {
+    if (fromConnected && !this._userLang) {
+      const key = this._storageKey;
+      if (key && typeof localStorage !== "undefined") {
+        try {
+          const saved = localStorage.getItem(`${key}-lang`);
+          if (saved) this._userLang = normalizeLangCode(saved);
+        } catch (_) {}
+      }
+    }
+    const docLang =
+      typeof document !== "undefined"
+        ? (document.documentElement && document.documentElement.getAttribute("lang")) ||
+          (document.body && document.body.getAttribute("lang")) ||
+          ""
+        : "";
+    const navLang = typeof navigator !== "undefined" ? navigator.language : "";
+    const next = resolveSnowLang({
+      savedLang: this._userLang,
+      attrLang: this.getAttribute("lang"),
+      docLang,
+      navLang,
+    });
+    const changed = next !== this._resolvedLang;
+    this._resolvedLang = next;
+    if (changed && this._connected) {
+      this._syncToggleAttributes();
+      if (this._radial && this._radial.isOpen) {
+        this._radial.syncUI();
+      }
+    }
+  }
+
   _resolveInitialMode() {
     const respectRM = parseBoolAttr(this.getAttribute("respect-reduced-motion"), true);
     const prefersReduced =
@@ -1774,13 +1950,18 @@ export class SnowDriftElement extends BaseElement {
 
   _syncToggleAttributes() {
     const active = this.active;
-    const label = MODE_LABELS[this._currentMode] || "Snow: Normal";
+    const dict = getLocaleDict(this.lang);
+    const label = dict.modeLabel[this._currentMode] || "Snow: Normal";
 
     if (this._builtinBtn && this._builtinLabel) {
       this._builtinLabel.textContent = label;
       this._builtinBtn.setAttribute("aria-pressed", String(active));
       this._builtinBtn.setAttribute("data-snow-active", String(active));
       this._builtinBtn.setAttribute("data-snow-mode", this._currentMode);
+    }
+    if (this._wheelBtn) {
+      this._wheelBtn.setAttribute("aria-label", dict.wheelAria);
+      this._wheelBtn.setAttribute("title", dict.wheelTitle);
     }
 
     const toggleBtns = this._queryToggleButtons();
@@ -1949,7 +2130,7 @@ export class SnowDriftElement extends BaseElement {
   _desiredFlakeCount() {
     if (!this.active) return 0;
     const base = Math.min(115, Math.max(48, Math.floor(this._w / 13.5)));
-    const webglScale = this._webglRequested && this._webgl.supported ? 0.58 : 1;
+    const webglScale = this._webglRequested && this._webgl.supported ? 0.92 : 1;
     const raw = Math.round(
       base * this._densityWaveFactor * this._densityMultiplier * webglScale
     );
@@ -2414,7 +2595,8 @@ export class SnowDriftElement extends BaseElement {
       this._parallaxEnabled,
       this._windCurrent,
       scrollKick,
-      isDark
+      isDark,
+      this._mouseX
     );
     const webglActive = this._webgl.stepAndDraw(
       this._webglRequested,
@@ -3412,6 +3594,9 @@ export {
   BIN_PX,
   MODES,
   FLAKE_STYLES,
+  SUPPORTED_LANGS,
+  registerLocale,
+  resolveSnowLang,
   classifySurfaceShape,
   parseBorderRadiusPx,
   parseFloorHeightCap,

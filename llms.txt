@@ -1,6 +1,6 @@
-# @wojcieh/snow-drift (<snow-drift>) v2.0.9
+# @wojcieh/snow-drift (<snow-drift>) v2.1.0
 
-> Zero-dependency (`37.7 KB` brotli / `43.4 KB` gzip) Web Component for realistic winter snowfall, 1D heightmap DOM snowdrifts, circular `border-radius` snow caps, glyph-contour headline drifts, a 360-degree SVG Radial Effects Wheel, icicles, wind cornices, Aurora Borealis, window frost, throwable snowballs, winter birds, smoking chimneys, procedural Santa sleigh + gifts, WebGL2 GPU storm layer, and Web Audio synthesizer. SSR-safe and framework-agnostic.
+> Zero-dependency (`42.7 KB` brotli / `49.2 KB` gzip) Web Component for realistic winter snowfall, 1D heightmap DOM snowdrifts, circular `border-radius` snow caps, glyph-contour headline drifts, a 360-degree SVG Radial Effects Wheel with built-in EN/PL/DE i18n (`lang`), icicles, wind cornices, Aurora Borealis, window frost, throwable snowballs, winter birds, smoking chimneys, procedural Santa sleigh + gifts, WebGL2 GPU crystal storm layer, and Web Audio synthesizer. SSR-safe and framework-agnostic.
 
 - Repository: https://github.com/wojciehm/snow-drift
 - npm Package: https://www.npmjs.com/package/@wojcieh/snow-drift
@@ -38,7 +38,7 @@
 ## HTML Attributes
 
 - Core: `mode` (`"normal"|"blizzard"|"light"|"off"`), `flake-style` (`"mixed"|"crystals"|"soft"|"dots"`), `surfaces`, `text-surfaces`, `floor`, `bury` (`"blizzard"|"always"|"off"`), `max-floor-height` (`"50vh"`, `"64px"`, etc.), `avalanches`, `interactive`, `density`, `wind`, `preseed`, `theme`, `z-index`, `storage-key`, `respect-reduced-motion`
-- Controls: `controls` (`"radial"` | `"pill"` | `"false"`), `controls-position`, `toggle-selector`
+- Controls & i18n: `controls` (`"radial"` | `"pill"` | `"false"`), `controls-position`, `toggle-selector`, `lang` (`"auto"` | `"en"` | `"pl"` | `"de"`, plus `SnowDriftElement.registerLocale(code, dict)`)
 - Ice & Physics: `icicles`, `thaw` (`"off"|"cursor"|"ambient"`), `cornices`, `crust`, `scroll-physics`, `css-vars` (`--snow-load`, `--snow-drift-px`, `--snow-wind`), `persist` (`sessionStorage` cross-page continuity)
 - Atmosphere: `frost` (corner fern frost + cursor wipe), `lights` / `light-sources` (`[data-snow-light]`), `aurora` (Northern Lights + Diamond Dust), `almanac` (dawn/dusk solar snow tinting)
 - World & Santa: `snowballs` (pack from snowbanks & throw), `birds` (winter bullfinches & tits), `chimneys` (`[data-snow-chimney]`), `santa` (`"on"|"frequent"|"off"`), `santa-interval`, `santa-reindeer` (`1..9`), `santa-elves` (`0..5`), `santa-speed` (`"chill".."supersonic"`), `santa-gifts` (`"normal"|"rain"|"rare"|"off"`), `santa-scale`, `santa-message`
@@ -46,9 +46,9 @@
 
 ## JavaScript Methods & CustomEvents
 
-- `snow.mode`, `snow.active`, `snow.isDark`, `snow.santaFlying`
-- `snow.openMenu(anchorEl?)`, `snow.closeMenu()`, `snow.toggleMenu(anchorEl?)`
+- `snow.mode`, `snow.lang`, `snow.active`, `snow.isDark`, `snow.santaFlying`, `snow.stats`
+- `snow.openMenu(anchorEl?)`, `snow.closeMenu()`, `snow.toggleMenu(anchorEl?)`, `snow.cycleLang()`
 - `snow.applyPreset("cozy" | "wonderland" | "arctic" | "minimal")`
 - `snow.cycleMode()`, `snow.seedDrifts(fraction)`, `snow.triggerAvalanche(el | "all")`, `snow.clearDrifts()`, `snow.refresh()`
-- `snow.flySanta(options)`, `snow.dropGift({ x, y, count, wake })`
-- Events: `snow-drift:change`, `snow-drift:avalanche`, `snow-drift:santa`, `snow-drift:gift`
+- `snow.flySanta(options)`, `snow.dropGift({ x, y, count, wake })`, `snow.flushTelemetry()`
+- Events: `snow-drift:change`, `snow-drift:lang`, `snow-drift:avalanche`, `snow-drift:santa`, `snow-drift:gift`, `snow-drift:stats`

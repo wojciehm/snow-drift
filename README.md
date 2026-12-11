@@ -5,13 +5,13 @@
   <a href="https://wojciehm.github.io/snow-drift/"><img src="https://img.shields.io/badge/Live_Playground-v2.0_Sandbox-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Playground" /></a>
   <a href="https://github.com/wojciehm/snow-drift/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wojciehm/snow-drift/ci.yml?branch=main&style=for-the-badge&logo=github&label=Tests" alt="CI Tests" /></a>
   <a href="https://github.com/wojciehm/snow-drift/releases"><img src="https://img.shields.io/github/v/release/wojciehm/snow-drift?style=for-the-badge&logo=github&cacheSeconds=300" alt="GitHub Release" /></a>
-  <img src="https://img.shields.io/badge/Size-37.7_KB_brotli-0284c7?style=for-the-badge" alt="37.7 KB brotli" />
+  <img src="https://img.shields.io/badge/Size-42.7_KB_brotli-0284c7?style=for-the-badge" alt="42.7 KB brotli" />
   <img src="https://img.shields.io/badge/Dependencies-0-16a34a?style=for-the-badge" alt="Zero Dependencies" />
   <a href="https://antigravity.google"><img src="https://img.shields.io/badge/Built_with-Antigravity_%26_Gemini_4_Carbon-4f46e5?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Built with Google Antigravity and Gemini 4 Carbon" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/wojciehm/snow-drift?style=for-the-badge" alt="MIT License" /></a>
 </p>
 
-Zero-dependency **`<snow-drift>` v2.0 Web Component** (`37.7 KB` brotli / `43.4 KB` gzip) that brings a complete interactive winter physics sandbox to real DOM elements: 1D heightmap snowbanks, `border-radius` circular snow caps, glyph-contour headline drifts, a **360-degree SVG Radial Effects Wheel**, dripping/breakable icicles, leeward wind cornices, Aurora Borealis, window fern frost, winter birds, smoking chimneys, throwable snowballs, a procedural **Santa sleigh convoy** with falling wrapped presents, optional WebGL2 storm acceleration, and a zero-asset Web Audio synthesizer. Drop a single HTML tag into Hugo, Astro, WordPress, Ghost, React, Vue, Next.js, or plain HTML.
+Zero-dependency **`<snow-drift>` v2.1 Web Component** (`42.7 KB` brotli / `49.2 KB` gzip) that brings a complete interactive winter physics sandbox to real DOM elements: 1D heightmap snowbanks, `border-radius` circular snow caps, glyph-contour headline drifts, a **360-degree SVG Radial Effects Wheel** with built-in **EN / PL / DE** localization (`lang`), dripping/breakable icicles, leeward wind cornices, Aurora Borealis, window fern frost, winter birds, smoking chimneys, throwable snowballs, a procedural **Santa sleigh convoy** with falling wrapped presents, optional WebGL2 crystal storm acceleration, and a zero-asset Web Audio synthesizer. Drop a single HTML tag into Hugo, Astro, WordPress, Ghost, React, Vue, Next.js, or plain HTML.
 
 <p align="center">
   <a href="https://wojciehm.github.io/snow-drift/">
@@ -114,6 +114,7 @@ Omit `controls` if you want to bind your own header buttons:
 | `surfaces` | `""` | CSS selector for cards, pills, and avatars where snowdrifts accumulate. |
 | `text-surfaces` | `""` | CSS selector for headings where snow settles along per-word glyph contours. |
 | `controls` | *unset* | `"radial"` / `""` / `"true"` renders the Shadow DOM dock + 360° Radial Wheel button; `"pill"` hides the wheel dial; `"false"` hides Shadow DOM controls. |
+| `lang` | `"auto"` | UI language (`"auto"`, `"en"`, `"pl"`, `"de"`, or custom locale via `SnowDriftElement.registerLocale`). `"auto"` reads `<html lang>` then `navigator.language`, and visitors can switch live via `🌐` in the 360° Wheel. |
 | `controls-position` | `"bottom-right"` | `"bottom-right"`, `"bottom-left"`, `"top-right"`, or `"top-left"`. |
 | `floor` | `"true"` | Accumulate a snowbank along the bottom edge of the viewport (`"true"` or `"false"`). |
 | `bury` | `"blizzard"` | Failsafe switch: `"blizzard"` (only in Blizzard), `"always"`, or `"off"` (never buries page). |
@@ -130,12 +131,12 @@ Omit `controls` if you want to bind your own header buttons:
 | `gyro` / `haptics` | `"false"` | Mobile tilt-to-wind, shake-to-avalanche, and throttled `navigator.vibrate` micro-haptics (`#10`, `#18`). |
 | `birds` | `"false"` | Procedural winter bullfinches & blue tits landing and hopping on snowy cards (`#11`). |
 | `chimneys` | `"false"` | Smoking brick chimneys on `[data-snow-chimney]` (or CSS selector) targeted by Santa gifts (`#12`). |
-| `css-vars` | `"false"` | Expose live `--snow-load` (`0..1`), `--snow-drift-px`, and `--snow-wind` CSS variables (`#14`). |
+| `css-vars` | `"false"` | Physically sag compact cards under snow weight (`translate`) and expose `--snow-load` (`0..1`), `--snow-drift-px`, and `--snow-wind` CSS variables (`#14`). |
 | `persist` | `"false"` | Persist floor snowbank & airborne flakes across multi-page navigations via `sessionStorage` (`#15`). |
 | `almanac` | `"false"` | Subtle dawn/dusk/midnight solar alpenglow tinting on snowdrifts (`#16`). |
 | `audio` | `"false"` | Zero-file Web Audio API synthesizer: wind gusts, crunch, chimes & Doppler sleigh bells (`#17`). |
-| `parallax` | `"false"` | Distant out-of-focus background snow layer behind `backdrop-filter` glass UI (`#19`). |
-| `renderer` | `"2d"` | `"2d"` or `"webgl"` (adds a 1,600-flake WebGL2 GPU storm layer, `#20`). |
+| `parallax` | `"false"` | Multi-depth out-of-focus camera bokeh snow layer with 3D scroll & pointer parallax (`#19`). |
+| `renderer` | `"2d"` | `"2d"` or `"webgl"` (adds a 1,200–2,400-flake WebGL2 6-arm crystal & vortex storm layer, `#20`). |
 | `xray` / `debug` | `"false"` | Live physics wireframe showing heightmap stress bars, geometry curves & FPS HUD (`#21`). |
 | `santa` | *unset* | `"on"`, `"frequent"`, or `"off"`. |
 | `santa-interval` | `"28"` | Seconds (`"0.6"`..`"3600"`) or `"nonstop"`, `"frequent"`, `"normal"`, `"rare"`, `"manual"`. |
@@ -162,8 +163,9 @@ Omit `controls` if you want to bind your own header buttons:
 ```js
 const snow = document.querySelector("snow-drift");
 
-// Open/close the 360-degree Radial Effects Wheel or apply a master preset
+// Open/close the 360-degree Radial Effects Wheel, switch language, or apply a preset
 snow.openMenu();
+snow.lang = "pl"; // "auto" | "en" | "pl" | "de" (or snow.cycleLang())
 snow.applyPreset("wonderland"); // "cozy" | "wonderland" | "arctic" | "minimal"
 
 // Mode & snowdrift controls
