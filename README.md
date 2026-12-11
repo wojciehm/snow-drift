@@ -137,7 +137,7 @@ Omit `controls` to wire up your own header or sidebar buttons:
 | `css-vars` | `"false"` | Sag compact cards downward under snow load (`translate`) and set `--snow-load` (`0..1`), `--snow-drift-px`, and `--snow-wind`. |
 | `persist` | `"false"` | Save the floor snowbank and falling flakes in `sessionStorage` across page navigations. |
 | `almanac` | `"false"` | Tint snowdrifts by local time of day (dawn, daylight, dusk, midnight). |
-| `audio` | `"false"` | Synthesize wind gusts, snow crunch, chimes, and Doppler sleigh bells via the Web Audio API (no audio files). |
+| `audio` | `"false"` | Synthesize wind gusts, snow crunch, chimes, a warm celesta *Jingle Bells* music-box, organic brass sleigh-bell jingles, reindeer hooves, and Rudolph defrost foley via the Web Audio API (no external audio files required). |
 | `parallax` | `"false"` | Render two depth planes of out-of-focus bokeh snow orbs that shift on scroll and pointer movement. |
 | `renderer` | `"2d"` | `"2d"` or `"webgl"` (adds 1,200 to 2,400 GPU 6-arm crystal sprites via WebGL2). |
 | `xray` / `debug` | `"false"` | Draw heightmap stress bars, baseline curves, and a live FPS/engine HUD. |
@@ -148,9 +148,31 @@ Omit `controls` to wire up your own header or sidebar buttons:
 | `santa-speed` | `"1"` | `"0.2"`..`"25"` or `"chill"`, `"cozy"`, `"normal"`, `"fast"`, `"turbo"`, `"supersonic"`. |
 | `santa-gifts` | `"normal"` | `"normal"`, `"rain"`, `"rare"`, or `"off"`. |
 | `santa-defrost` | `"off"` | Rudolph's warm nose defrost mode: `"off"`, `"plow"` (thermal snowplow melting drifts from above), or `"tunnel"` (mole tunnel through buried snow with collapsing snow ceiling behind the sleigh). |
+| `santa-audio-src` | `""` | Optional URL/path to a custom `.opus`, `.mp3`, or `.wav` Santa flyby recording (replaces the built-in *Jingle Bells* synth while Santa crosses the screen, with automatic stereo L→R panning, distance fade-in/out, and graceful fallback). |
 | `santa-scale` / `santa-message` | `"1"` / `""` | Convoy scale (`0.45..2.2`) and speech callout text. |
 | `theme` / `z-index` / `storage-key` | `"auto"` / `"9990"` | Theme mode, overlay `z-index`, and `localStorage` key (`"none"` disables storage). |
 | `telemetry-endpoint` / `telemetry-gtag` | `""` / `"false"` | Optional cookie-free `sendBeacon` URL (see [`examples/cloudflare-winter-almanac/`](examples/cloudflare-winter-almanac/)) and GA4 `snow_drift_summary` event on page exit. |
+
+### Optional Custom Santa Audio (`santa-audio-src`)
+
+By default, enabling `audio` synthesizes a zero-asset winter soundscape (wind gusts, snow crunch, chimes, a warm celesta *Jingle Bells* music-box, organic brass sleigh-bell jingles, and soft hooves) with zero network requests.
+
+If you want to drop in your own recorded sleigh bells or holiday jingle on a site (for example a 3–6 second loopable `.opus` or `.mp3` clip hosted under `/audio/` or `/static/audio/`):
+
+```html
+<snow-drift
+  surfaces="article, .card"
+  santa
+  audio
+  santa-audio-src="/audio/sleigh-bells.opus"
+  controls="radial"
+></snow-drift>
+```
+
+- **Lazy loading:** The file is fetched and decoded once via `fetch()` + `AudioContext.decodeAudioData()` only after `audio` is enabled and unlocked by a user interaction — zero bytes downloaded when audio is off.
+- **Spatial playback:** `<snow-drift>` automatically loops/trims the sample to Santa's flight, smoothly fades volume in/out at screen edges, and pans stereo left-to-right (or right-to-left) with the sleigh.
+- **Recommended file:** Mono or stereo `.opus` (or `.mp3`), 3–6 seconds, normalized to around `-14 LUFS`, ~20–45 KB, served from the same origin (or with `Access-Control-Allow-Origin` and matching `connect-src` CSP).
+- **Automatic fallback:** If the file is missing, blocked by CSP, or still decoding, `<snow-drift>` seamlessly plays the built-in celesta *Jingle Bells* + sleigh-bell synth instead.
 
 ### Per-Element HTML Overrides
 

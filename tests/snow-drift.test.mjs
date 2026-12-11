@@ -560,6 +560,7 @@ test("Dist artifacts exist and minified bundle stays under 58 KB gzip budget", a
       esmMod.SnowDriftElement.observedAttributes.includes("snowballs") &&
       esmMod.SnowDriftElement.observedAttributes.includes("lang") &&
       esmMod.SnowDriftElement.observedAttributes.includes("santa-defrost") &&
+      esmMod.SnowDriftElement.observedAttributes.includes("santa-audio-src") &&
       esmMod.SnowDriftElement.observedAttributes.includes("telemetry-endpoint") &&
       esmMod.SnowDriftElement.observedAttributes.includes("telemetry-gtag"),
     "All attributes including santa-defrost are registered on SnowDriftElement"
@@ -960,4 +961,13 @@ test("Gift slope physics, buried-snow bird avoidance, and Rudolph defrost modes 
   assert.equal(formatChipLabel("pl", "santa-defrost", getLocaleDict("pl").defrostVals.plow), "Rudolf: pług 🔥");
   assert.equal(formatChipLabel("pl", "santa-defrost", getLocaleDict("pl").defrostVals.tunnel), "Rudolf: tunel (kret)");
   assert.equal(formatChipLabel("de", "santa-defrost", getLocaleDict("de").defrostVals.plow), "Rudolph: Pflug 🔥");
+
+  // 5. WinterAudioSynth custom santa-audio-src lifecycle & safe destroy
+  const synth = new WinterAudioSynth();
+  synth.setSantaAudioSrc("/audio/sleigh-bells.opus");
+  assert.equal(synth._customSrcUrl, "/audio/sleigh-bells.opus");
+  synth.setSantaAudioSrc("  ");
+  assert.equal(synth._customSrcUrl, "");
+  synth.destroy();
+  assert.equal(synth.ctx, null);
 });

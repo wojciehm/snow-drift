@@ -41,7 +41,7 @@
 - Controls & i18n: `controls` (`"radial"` | `"pill"` | `"false"`), `controls-position`, `toggle-selector`, `lang` (`"auto"` | `"en"` | `"pl"` | `"de"`, plus `SnowDriftElement.registerLocale(code, dict)`)
 - Ice & Physics: `icicles`, `thaw` (`"off"|"cursor"|"ambient"`), `cornices`, `crust`, `scroll-physics`, `css-vars` (card sag + `--snow-load`, `--snow-drift-px`, `--snow-wind`), `persist` (`sessionStorage` page continuity)
 - Atmosphere: `frost` (corner fern frost + cursor wipe), `lights` / `light-sources` (`[data-snow-light]`), `aurora` (Northern Lights + Diamond Dust), `almanac` (dawn/dusk snow tinting)
-- World & Santa: `snowballs` (pack and throw), `birds` (winter bullfinches and blue tits), `chimneys` (`[data-snow-chimney]`), `santa` (`"on"|"frequent"|"off"`), `santa-interval`, `santa-reindeer` (`1..9`), `santa-elves` (`0..5`), `santa-speed` (`"chill".."supersonic"`), `santa-gifts` (`"normal"|"rain"|"rare"|"off"`), `santa-defrost` (`"off"|"plow"|"tunnel"`), `santa-scale`, `santa-message`
+- World & Santa: `snowballs` (pack and throw), `birds` (winter bullfinches and blue tits), `chimneys` (`[data-snow-chimney]`), `santa` (`"on"|"frequent"|"off"`), `santa-interval`, `santa-reindeer` (`1..9`), `santa-elves` (`0..5`), `santa-speed` (`"chill".."supersonic"`), `santa-gifts` (`"normal"|"rain"|"rare"|"off"`), `santa-defrost` (`"off"|"plow"|"tunnel"`), `santa-audio-src` (optional custom `.opus`/`.mp3` Santa flyby recording), `santa-scale`, `santa-message`
 - Lab & Engine: `audio` (Web Audio synth), `gyro` / `haptics` (mobile tilt/shake/vibrate), `parallax` (two-plane bokeh canvas), `renderer` (`"2d"|"webgl"`), `xray` / `debug` (wireframe & FPS HUD), `telemetry-endpoint`, `telemetry-gtag`
 
 ## JavaScript Methods & CustomEvents

@@ -3123,6 +3123,62 @@ var ChimneyManager = class {
 
 // src/audio.js
 var lastHapticMs = 0;
+var JINGLE_BELLS_MELODY = [
+  [659.25, 1, 261.63],
+  // E5 + C4
+  [659.25, 1, 0],
+  // E5
+  [659.25, 2, 392],
+  // E5 + G4
+  [659.25, 1, 261.63],
+  // E5 + C4
+  [659.25, 1, 0],
+  // E5
+  [659.25, 2, 392],
+  // E5 + G4
+  [659.25, 1, 261.63],
+  // E5 + C4
+  [783.99, 1, 329.63],
+  // G5 + E4
+  [523.25, 1.5, 392],
+  // C5 + G4
+  [587.33, 0.5, 0],
+  // D5
+  [659.25, 3.5, 261.63],
+  // E5 + C4
+  [0, 0.5, 0],
+  // breath
+  [698.46, 1, 349.23],
+  // F5 + F4
+  [698.46, 1, 0],
+  // F5
+  [698.46, 1.5, 440],
+  // F5 + A4
+  [698.46, 0.5, 0],
+  // F5
+  [698.46, 1, 261.63],
+  // F5 + C4
+  [659.25, 1, 392],
+  // E5 + G4
+  [659.25, 1, 0],
+  // E5
+  [659.25, 0.5, 0],
+  // E5
+  [659.25, 0.5, 0],
+  // E5
+  [659.25, 1, 196],
+  // E5 + G3
+  [587.33, 1, 493.88],
+  // D5 + B4
+  [587.33, 1, 0],
+  // D5
+  [659.25, 1, 392],
+  // E5 + G4
+  [587.33, 2, 196],
+  // D5 + G3
+  [783.99, 2, 493.88]
+  // G5 + B4
+];
 function triggerMicroHaptic(enabled, ms = 8) {
   if (!enabled || typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
     return;
@@ -3139,22 +3195,51 @@ var WinterAudioSynth = class {
   constructor() {
     this.ctx = null;
     this.noiseBuf = null;
+    this.brightNoiseBuf = null;
     this.windGain = null;
     this.windFilter = null;
+    this.echoIn = null;
     this.enabled = false;
     this.lastCrunchTime = 0;
     this.lastChirpTime = 0;
-    this.bellTick = 0;
+    this.lastMeltTime = 0;
+    this._flightRef = null;
+    this._noteIdx = 0;
+    this._nextNoteTime = 0;
+    this._lastStrideIdx = -1;
+    this._customSrcUrl = "";
+    this._customBuffer = null;
+    this._customLoadingUrl = "";
+    this._customNode = null;
+    this._customGain = null;
+    this._customPan = null;
+  }
+  setSantaAudioSrc(url) {
+    const clean = typeof url === "string" ? url.trim() : "";
+    if (clean === this._customSrcUrl) return;
+    this._stopCustomSanta(true);
+    this._customSrcUrl = clean;
+    this._customBuffer = null;
+    this._customLoadingUrl = "";
+    if (clean && this.enabled && this.ctx) {
+      this._ensureCustomBufferLoaded();
+    }
   }
   setEnabled(on) {
     this.enabled = Boolean(on);
-    if (!this.enabled && this.windGain && this.ctx) {
-      try {
-        this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
-      } catch (_) {
+    if (!this.enabled) {
+      this._stopCustomSanta(false);
+      if (this.windGain && this.ctx) {
+        try {
+          this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+        } catch (_) {
+        }
       }
-    } else if (this.enabled) {
+    } else {
       this.unlock();
+      if (this._customSrcUrl) {
+        this._ensureCustomBufferLoaded();
+      }
     }
   }
   unlock() {
@@ -3176,6 +3261,26 @@ var WinterAudioSynth = class {
           b2 = 0.57 * b2 + white * 1.0526913;
           data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.18;
         }
+        this.brightNoiseBuf = this.ctx.createBuffer(1, sr, sr);
+        const wData = this.brightNoiseBuf.getChannelData(0);
+        for (let i = 0; i < sr; i++) {
+          wData[i] = Math.random() * 2 - 1;
+        }
+        const delay = this.ctx.createDelay(0.6);
+        delay.delayTime.value = 0.21;
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 2300;
+        const fb = this.ctx.createGain();
+        fb.gain.value = 0.28;
+        const wet = this.ctx.createGain();
+        wet.gain.value = 0.26;
+        delay.connect(lp);
+        lp.connect(fb);
+        fb.connect(delay);
+        lp.connect(wet);
+        wet.connect(this.ctx.destination);
+        this.echoIn = delay;
         const src = this.ctx.createBufferSource();
         src.buffer = this.noiseBuf;
         src.loop = true;
@@ -3198,7 +3303,71 @@ var WinterAudioSynth = class {
       this.ctx.resume().catch(() => {
       });
     }
+    if (this._customSrcUrl && !this._customBuffer) {
+      this._ensureCustomBufferLoaded();
+    }
     return Boolean(this.ctx && this.ctx.state === "running");
+  }
+  _ensureCustomBufferLoaded() {
+    const url = this._customSrcUrl;
+    if (!url || !this.ctx || typeof fetch !== "function") return;
+    if (this._customBuffer || this._customLoadingUrl === url) return;
+    this._customLoadingUrl = url;
+    fetch(url).then((res) => res.ok ? res.arrayBuffer() : null).then((buf) => buf && this.ctx ? this.ctx.decodeAudioData(buf) : null).then((decoded) => {
+      if (decoded && this._customSrcUrl === url) {
+        this._customBuffer = decoded;
+      }
+    }).catch(() => {
+    });
+  }
+  _startCustomSanta(pan) {
+    if (!this.ctx || !this._customBuffer || this._customNode) return false;
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this._customBuffer;
+      src.loop = true;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(1e-4, this.ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.32, this.ctx.currentTime + 0.35);
+      if (typeof this.ctx.createStereoPanner === "function") {
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.value = Math.max(-1, Math.min(1, pan || 0));
+        src.connect(gain);
+        gain.connect(panner);
+        panner.connect(this.ctx.destination);
+        this._customPan = panner;
+      } else {
+        src.connect(gain);
+        gain.connect(this.ctx.destination);
+        this._customPan = null;
+      }
+      src.start(this.ctx.currentTime);
+      this._customNode = src;
+      this._customGain = gain;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+  _stopCustomSanta(immediate = false) {
+    const node = this._customNode;
+    const gain = this._customGain;
+    this._customNode = null;
+    this._customGain = null;
+    this._customPan = null;
+    if (!node) return;
+    try {
+      if (!immediate && gain && this.ctx && this.ctx.state === "running") {
+        const now = this.ctx.currentTime;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(Math.max(1e-4, gain.gain.value), now);
+        gain.gain.exponentialRampToValueAtTime(5e-4, now + 0.28);
+        node.stop(now + 0.3);
+      } else {
+        node.stop();
+      }
+    } catch (_) {
+    }
   }
   _panNode(panVal) {
     if (!this.ctx) return null;
@@ -3218,15 +3387,167 @@ var WinterAudioSynth = class {
     const targetFreq = 260 + Math.min(680, absW * 185);
     this.windGain.gain.setTargetAtTime(targetGain, now, 0.12);
     this.windFilter.frequency.setTargetAtTime(targetFreq, now, 0.15);
-    if (santaFlight && !santaFlight.done && santaFlight.x > -80 && santaFlight.x < viewportW + 80) {
-      this.bellTick++;
-      const cadence = santaFlight.speedMult >= 5 ? 5 : 10;
-      if (this.bellTick % cadence === 0) {
-        const pan = santaFlight.x / Math.max(1, viewportW) * 2 - 1;
-        const doppler = 1 + santaFlight.dir * (0.5 - santaFlight.x / Math.max(1, viewportW)) * 0.08;
-        this.playSleighBell(pan, doppler);
+    const santaVisible = Boolean(
+      santaFlight && !santaFlight.done && santaFlight.x > -90 && santaFlight.x < viewportW + 90
+    );
+    if (!santaVisible) {
+      if (this._customNode) this._stopCustomSanta(false);
+      if (!santaFlight || santaFlight.done) {
+        this._flightRef = null;
+      }
+      return;
+    }
+    const normX = Math.max(0, Math.min(1, santaFlight.x / Math.max(1, viewportW)));
+    const pan = normX * 2 - 1;
+    const distEnv = Math.max(0.18, Math.sin(normX * Math.PI));
+    if (this._flightRef !== santaFlight) {
+      this._flightRef = santaFlight;
+      this._noteIdx = 0;
+      this._nextNoteTime = now + 0.05;
+      this._lastStrideIdx = Math.floor((santaFlight.gallopPhase || 0) / Math.PI);
+      if (this._customSrcUrl) {
+        this._ensureCustomBufferLoaded();
       }
     }
+    if (this._customSrcUrl && this._customBuffer) {
+      if (!this._customNode) {
+        this._startCustomSanta(pan);
+      }
+      if (this._customPan) {
+        this._customPan.pan.setTargetAtTime(pan, now, 0.06);
+      }
+      if (this._customGain) {
+        this._customGain.gain.setTargetAtTime(0.32 * distEnv, now, 0.08);
+      }
+    } else {
+      if (now >= this._nextNoteTime) {
+        const [freq, beats, harm] = JINGLE_BELLS_MELODY[this._noteIdx % JINGLE_BELLS_MELODY.length];
+        const spd = Math.max(0.5, Math.min(2.2, santaFlight.speedMult || 1));
+        const beatSec = Math.max(0.22, Math.min(0.4, 0.34 / Math.pow(spd, 0.25)));
+        if (freq > 0) {
+          this.playCelestaNote(freq, harm, pan, distEnv, beats * beatSec);
+        }
+        this._nextNoteTime = now + beats * beatSec;
+        this._noteIdx++;
+      }
+      const strideIdx = Math.floor((santaFlight.gallopPhase || 0) / Math.PI);
+      if (strideIdx !== this._lastStrideIdx) {
+        this._lastStrideIdx = strideIdx;
+        const accent = strideIdx % 2 === 0;
+        this.playSleighJingle(pan, distEnv * (accent ? 1 : 0.58));
+        if (accent) {
+          this.playHoofStep(pan, distEnv);
+        }
+      }
+    }
+    if (santaFlight.defrost && santaFlight.defrost !== "off" && (santaFlight.meltingNow || 0) > 0.22 && now - this.lastMeltTime > 0.14) {
+      this.lastMeltTime = now;
+      this.playRudolphFoley(pan, santaFlight.defrost === "plow", distEnv);
+    }
+  }
+  playCelestaNote(freq, harmonyFreq = 0, pan = 0, level = 1, durSec = 0.45) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const dest = this._panNode(pan);
+    const decay = Math.max(0.32, Math.min(0.95, durSec * 1.45));
+    const playVoice = (f, vol, dec, addTine) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(f, now);
+      gain.gain.setValueAtTime(1e-4, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 9e-3);
+      gain.gain.exponentialRampToValueAtTime(4e-4, now + dec);
+      osc.connect(gain);
+      gain.connect(dest);
+      if (this.echoIn) gain.connect(this.echoIn);
+      osc.start(now);
+      osc.stop(now + dec + 0.02);
+      if (addTine) {
+        const over = this.ctx.createOscillator();
+        const oGain = this.ctx.createGain();
+        over.type = "sine";
+        over.frequency.setValueAtTime(f * 2, now);
+        oGain.gain.setValueAtTime(1e-4, now);
+        oGain.gain.linearRampToValueAtTime(vol * 0.2, now + 5e-3);
+        oGain.gain.exponentialRampToValueAtTime(3e-4, now + 0.14);
+        over.connect(oGain);
+        oGain.connect(dest);
+        over.start(now);
+        over.stop(now + 0.16);
+      }
+    };
+    playVoice(freq, 0.044 * level, decay, true);
+    if (harmonyFreq > 0) {
+      playVoice(harmonyFreq, 0.018 * level, decay * 0.9, false);
+    }
+  }
+  playSleighJingle(pan = 0, level = 1) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running" || !this.brightNoiseBuf) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const dest = this._panNode(pan);
+    const freqs = [6200, 7450, 8600, 9700, 10800];
+    for (let i = 0; i < freqs.length; i++) {
+      const t0 = now + i * 8e-3 + Math.random() * 0.012;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.brightNoiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = freqs[i] * (0.94 + Math.random() * 0.12);
+      bp.Q.value = 6.5;
+      const gain = this.ctx.createGain();
+      const peak = (0.011 + Math.random() * 6e-3) * level;
+      gain.gain.setValueAtTime(1e-4, t0);
+      gain.gain.linearRampToValueAtTime(peak, t0 + 4e-3);
+      gain.gain.exponentialRampToValueAtTime(3e-4, t0 + 0.042);
+      src.connect(bp);
+      bp.connect(gain);
+      gain.connect(dest);
+      src.start(t0, Math.random() * 0.6, 0.05);
+    }
+  }
+  playHoofStep(pan = 0, level = 1) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const dest = this._panNode(pan);
+    for (let k = 0; k < 2; k++) {
+      const t0 = now + k * 0.068;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(k === 0 ? 125 : 105, t0);
+      osc.frequency.exponentialRampToValueAtTime(48, t0 + 0.042);
+      gain.gain.setValueAtTime(0.018 * level * (k === 0 ? 1 : 0.7), t0);
+      gain.gain.exponentialRampToValueAtTime(4e-4, t0 + 0.046);
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(t0);
+      osc.stop(t0 + 0.05);
+    }
+  }
+  playRudolphFoley(pan = 0, isPlow = true, level = 1) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
+    const buf = isPlow ? this.brightNoiseBuf : this.noiseBuf;
+    if (!buf) return;
+    const now = this.ctx.currentTime;
+    const dest = this._panNode(pan);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = "bandpass";
+    flt.frequency.value = isPlow ? 2800 : 420;
+    flt.Q.value = isPlow ? 1.6 : 1.2;
+    const gain = this.ctx.createGain();
+    const vol = (isPlow ? 0.016 : 0.032) * level;
+    gain.gain.setValueAtTime(1e-4, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(4e-4, now + 0.16);
+    src.connect(flt);
+    flt.connect(gain);
+    gain.connect(dest);
+    src.start(now, Math.random() * 0.5, 0.18);
   }
   playCrunch(pan = 0, intensity = 1) {
     if (!this.enabled || !this.ctx || this.ctx.state !== "running" || !this.noiseBuf) return;
@@ -3282,26 +3603,9 @@ var WinterAudioSynth = class {
       gain.gain.exponentialRampToValueAtTime(5e-4, now + i * 0.03 + 0.28);
       osc.connect(gain);
       gain.connect(dest);
+      if (this.echoIn) gain.connect(this.echoIn);
       osc.start(now + i * 0.03);
       osc.stop(now + i * 0.03 + 0.3);
-    }
-  }
-  playSleighBell(pan = 0, doppler = 1) {
-    if (!this.enabled || !this.ctx || this.ctx.state !== "running") return;
-    const now = this.ctx.currentTime;
-    const dest = this._panNode(pan);
-    const freqs = [2637 * doppler, 3520 * doppler, 4698 * doppler];
-    for (let i = 0; i < freqs.length; i++) {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = "triangle";
-      osc.frequency.value = freqs[i];
-      gain.gain.setValueAtTime(0.014, now);
-      gain.gain.exponentialRampToValueAtTime(4e-4, now + 0.09);
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(now);
-      osc.stop(now + 0.095);
     }
   }
   playBirdChirp(pan = 0) {
@@ -3326,6 +3630,7 @@ var WinterAudioSynth = class {
     }
   }
   destroy() {
+    this._stopCustomSanta(true);
     if (this.ctx) {
       try {
         this.ctx.close();
@@ -3334,10 +3639,16 @@ var WinterAudioSynth = class {
       this.ctx = null;
     }
     this.noiseBuf = null;
+    this.brightNoiseBuf = null;
     this.windGain = null;
     this.windFilter = null;
+    this.echoIn = null;
+    this._flightRef = null;
+    this._customBuffer = null;
+    this._customLoadingUrl = "";
     this.lastCrunchTime = 0;
     this.lastChirpTime = 0;
+    this.lastMeltTime = 0;
   }
 };
 
@@ -5347,6 +5658,7 @@ var SnowDriftElement = class extends BaseElement {
       "santa-scale",
       "santa-gifts",
       "santa-defrost",
+      "santa-audio-src",
       "santa-message",
       "icicles",
       "thaw",
@@ -5527,6 +5839,7 @@ var SnowDriftElement = class extends BaseElement {
     this._resolveInitialMode();
     this._updateThemeState(true);
     this._syncToggleAttributes();
+    this._audio.setSantaAudioSrc(this.getAttribute("santa-audio-src") || "");
     this._audio.setEnabled(this.active && this._audioEnabled);
     this._syncGyroListeners();
     if (this._radial) {
@@ -5767,7 +6080,11 @@ var SnowDriftElement = class extends BaseElement {
         }
         break;
       }
+      case "santa-audio-src":
+        this._audio.setSantaAudioSrc(newVal || "");
+        break;
       case "audio":
+        this._audio.setSantaAudioSrc(this.getAttribute("santa-audio-src") || "");
         this._audio.setEnabled(this.active && this._audioEnabled);
         break;
       case "snowballs":

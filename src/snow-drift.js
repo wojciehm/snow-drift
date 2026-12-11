@@ -240,6 +240,7 @@ export class SnowDriftElement extends BaseElement {
       "santa-scale",
       "santa-gifts",
       "santa-defrost",
+      "santa-audio-src",
       "santa-message",
       "icicles",
       "thaw",
@@ -435,6 +436,7 @@ export class SnowDriftElement extends BaseElement {
     this._resolveInitialMode();
     this._updateThemeState(true);
     this._syncToggleAttributes();
+    this._audio.setSantaAudioSrc(this.getAttribute("santa-audio-src") || "");
     this._audio.setEnabled(this.active && this._audioEnabled);
     this._syncGyroListeners();
     if (this._radial) {
@@ -688,7 +690,11 @@ export class SnowDriftElement extends BaseElement {
         }
         break;
       }
+      case "santa-audio-src":
+        this._audio.setSantaAudioSrc(newVal || "");
+        break;
       case "audio":
+        this._audio.setSantaAudioSrc(this.getAttribute("santa-audio-src") || "");
         this._audio.setEnabled(this.active && this._audioEnabled);
         break;
       case "snowballs":
