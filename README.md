@@ -147,6 +147,7 @@ Omit `controls` to wire up your own header or sidebar buttons:
 | `santa-elves` | `"2"` | `0` to `5` elves (`>= 3` attaches a towed wooden toboggan). |
 | `santa-speed` | `"1"` | `"0.2"`..`"25"` or `"chill"`, `"cozy"`, `"normal"`, `"fast"`, `"turbo"`, `"supersonic"`. |
 | `santa-gifts` | `"normal"` | `"normal"`, `"rain"`, `"rare"`, or `"off"`. |
+| `santa-defrost` | `"off"` | Rudolph's warm nose defrost mode: `"off"`, `"plow"` (thermal snowplow melting drifts from above), or `"tunnel"` (mole tunnel through buried snow with collapsing snow ceiling behind the sleigh). |
 | `santa-scale` / `santa-message` | `"1"` / `""` | Convoy scale (`0.45..2.2`) and speech callout text. |
 | `theme` / `z-index` / `storage-key` | `"auto"` / `"9990"` | Theme mode, overlay `z-index`, and `localStorage` key (`"none"` disables storage). |
 | `telemetry-endpoint` / `telemetry-gtag` | `""` / `"false"` | Optional cookie-free `sendBeacon` URL (see [`examples/cloudflare-winter-almanac/`](examples/cloudflare-winter-almanac/)) and GA4 `snow_drift_summary` event on page exit. |

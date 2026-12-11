@@ -7,6 +7,8 @@ import {
   classifySurfaceShape,
   ensureBinsArray,
   baseSurfaceY,
+  sampleFloorSlope,
+  sampleSurfaceSlope,
   slopeFactor,
   relaxRange,
   depositOnSurface,
@@ -21,6 +23,9 @@ import {
   parseSantaSpeed,
   parseSantaInterval,
   normalizeGiftMode,
+  normalizeSantaDefrost,
+  getRudolphNoseCoords,
+  getSleighTailX,
   createGiftObject,
   createSantaFlight,
   rescheduleFlightGifts,
@@ -41,6 +46,7 @@ import {
   drawCornicesAndCrust,
   stepIceAndThaw,
   drawIceAndSteam,
+  shatterIciclesNear,
 } from "./ice.js";
 import {
   computeAlmanacPalette,
@@ -232,6 +238,7 @@ export class SnowDriftElement extends BaseElement {
       "santa-speed",
       "santa-scale",
       "santa-gifts",
+      "santa-defrost",
       "santa-message",
       "icicles",
       "thaw",
@@ -286,6 +293,7 @@ export class SnowDriftElement extends BaseElement {
     this._santaFlight = null;
     this._santaDust = [];
     this._santaGifts = [];
+    this._rudolphTunnels = [];
     this._nextSantaFrame = 300;
     this._iceShards = [];
     this._iceDrips = [];
@@ -660,6 +668,17 @@ export class SnowDriftElement extends BaseElement {
           rescheduleFlightGifts(this._santaFlight, newVal ?? "normal");
         }
         break;
+      case "santa-defrost": {
+        const nextDefrost = normalizeSantaDefrost(newVal);
+        if (this._santaFlight && !this._santaFlight.done) {
+          this._santaFlight.defrost = nextDefrost;
+          this._santaFlight.drawOverFloor = nextDefrost !== "off";
+        }
+        if (nextDefrost === "off") {
+          this._rudolphTunnels.length = 0;
+        }
+        break;
+      }
       case "audio":
         this._audio.setEnabled(this.active && this._audioEnabled);
         break;
@@ -955,6 +974,7 @@ export class SnowDriftElement extends BaseElement {
     this._chunks.length = 0;
     this._santaDust.length = 0;
     this._santaGifts.length = 0;
+    this._rudolphTunnels.length = 0;
     this._iceShards.length = 0;
     this._iceDrips.length = 0;
     this._thawSteam.length = 0;
@@ -1101,6 +1121,11 @@ export class SnowDriftElement extends BaseElement {
         options.gifts !== undefined
           ? options.gifts
           : this.getAttribute("santa-gifts") ?? "normal",
+      defrost:
+        options.defrost !== undefined
+          ? options.defrost
+          : this._santaDefrost,
+      maxFloorSnow: this._floorEnabled ? this._maxFloorSnowHeight() : 0,
       direction: options.direction,
       message:
         options.message !== undefined
@@ -1480,6 +1505,19 @@ export class SnowDriftElement extends BaseElement {
 
   get _flakeStyle() {
     return normalizeFlakeStyle(this.getAttribute("flake-style"));
+  }
+
+  get _santaDefrost() {
+    return normalizeSantaDefrost(this.getAttribute("santa-defrost"));
+  }
+
+  _maxFloorSnowHeight() {
+    if (!this._floorEnabled || this._bottomBins.length === 0) return 0;
+    let peak = 0;
+    for (let i = 0; i < this._bottomBins.length; i++) {
+      if (this._bottomBins[i] > peak) peak = this._bottomBins[i];
+    }
+    return peak;
   }
 
   get _iciclesEnabled() {
@@ -2514,6 +2552,43 @@ export class SnowDriftElement extends BaseElement {
       ctx.stroke();
     }
 
+    // Rudolph mole tunnel cutout (clipped strictly inside the bottom snowbank polygon!)
+    if (this._rudolphTunnels.length > 0) {
+      ctx.save();
+      ctx.clip();
+      ctx.globalCompositeOperation = "destination-out";
+      for (let t = 0; t < this._rudolphTunnels.length; t++) {
+        const seg = this._rudolphTunnels[t];
+        if (seg.r <= 1.2) continue;
+        const gradCut = ctx.createRadialGradient(
+          seg.x,
+          seg.y,
+          seg.r * 0.62,
+          seg.x,
+          seg.y,
+          seg.r * 1.08
+        );
+        gradCut.addColorStop(0, "rgba(0, 0, 0, 1)");
+        gradCut.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = gradCut;
+        ctx.beginPath();
+        ctx.arc(seg.x, seg.y, seg.r * 1.08, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation = "source-over";
+      // Subtle glowing melted rim around fresh tunnel bore
+      for (let t = 0; t < this._rudolphTunnels.length; t++) {
+        const seg = this._rudolphTunnels[t];
+        if (seg.r <= 2 || seg.glow <= 0.04) continue;
+        ctx.strokeStyle = `rgba(249, 115, 22, ${(seg.glow * 0.36).toFixed(2)})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(seg.x, seg.y, seg.r * 0.98, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     for (let p = 0; p < this._controlRects.length; p++) {
       const tr = this._controlRects[p];
       if (tr.isDock || tr.width < 16 || tr.height < 16) continue;
@@ -2667,6 +2742,9 @@ export class SnowDriftElement extends BaseElement {
   _stepGifts(maxBottomH, stickyBlockers = []) {
     const floorOn = this._floorEnabled;
     const isMobile = this._isMobileViewport;
+    const sideMargin = isMobile ? 20 : 14;
+    const halfPi = Math.PI * 0.5;
+
     for (let i = this._santaGifts.length - 1; i >= 0; i--) {
       const g = this._santaGifts[i];
       if (g.landed) {
@@ -2693,24 +2771,116 @@ export class SnowDriftElement extends BaseElement {
             }
           }
           if (hostSurf) {
+            const curB = Math.max(
+              hostSurf.minBin,
+              Math.min(hostSurf.maxBin, Math.round(g.localXOffset / BIN_PX))
+            );
+            const slope = sampleSurfaceSlope(hostSurf, curB, BIN_PX);
+            if (Math.abs(slope) > 0.055 || Math.abs(g.vx) > 0.05) {
+              g.vx = Math.max(
+                -4.2,
+                Math.min(4.2, (g.vx + slope * 0.34 + this._windCurrent * 0.006) * 0.91)
+              );
+              if (Math.abs(g.vx) < 0.035 && Math.abs(slope) <= 0.055) {
+                g.vx = 0;
+              }
+              g.localXOffset += g.vx;
+              g.rot += g.vx / Math.max(6, g.size * 0.52);
+            } else {
+              const targetRot = Math.round(g.rot / halfPi) * halfPi + Math.atan(slope);
+              g.rot += (targetRot - g.rot) * 0.16;
+            }
+
+            const minLocal = (hostSurf.minBin + 1) * BIN_PX;
+            const maxLocal = (hostSurf.maxBin - 1) * BIN_PX;
             g.x = hostSurf.left + g.localXOffset;
+            if (g.localXOffset < minLocal || g.localXOffset > maxLocal) {
+              // Rolled off the edge of the card/avatar — tumble into the air!
+              g.surfaceEl = null;
+              g.isSticky = false;
+              g.landed = false;
+              g.vy = 0.45;
+              g.vrot = g.vx / Math.max(7, g.size * 0.55);
+              continue;
+            }
             const bIdx = Math.max(
               hostSurf.minBin,
               Math.min(hostSurf.maxBin, Math.round(g.localXOffset / BIN_PX))
             );
-            g.y = baseSurfaceY(hostSurf, bIdx, BIN_PX) - hostSurf.bins[bIdx] + 1;
+            const nextY = baseSurfaceY(hostSurf, bIdx, BIN_PX) - hostSurf.bins[bIdx] + 1;
+            // If rising floor snowbank overtakes this card, ride up on the floor snowbank!
+            if (floorOn && this._bottomBins.length > 1) {
+              const fb = Math.max(
+                0,
+                Math.min(this._bottomBins.length - 1, Math.round(g.x / BIN_PX))
+              );
+              const floorY = this._h - this._bottomBins[fb] + 1;
+              if (floorY <= nextY + 2) {
+                g.surfaceEl = null;
+                g.isSticky = true;
+                g.y = isMobile ? Math.min(floorY, this._h - 8) : floorY;
+                continue;
+              }
+            }
+            g.y = nextY;
           }
           if (g.y < -48 || g.y > this._h + 48) {
             this._santaGifts.splice(i, 1);
             continue;
           }
         } else if (floorOn && this._bottomBins.length > 1) {
+          const fb0 = Math.max(
+            0,
+            Math.min(this._bottomBins.length - 1, Math.round(g.x / BIN_PX))
+          );
+          const slope = sampleFloorSlope(this._bottomBins, fb0, BIN_PX);
+          if (Math.abs(slope) > 0.045 || Math.abs(g.vx) > 0.05) {
+            g.vx = Math.max(
+              -4.6,
+              Math.min(4.6, (g.vx + slope * 0.36 + this._windCurrent * 0.008) * 0.925)
+            );
+            if (Math.abs(g.vx) < 0.035 && Math.abs(slope) <= 0.045) {
+              g.vx = 0;
+            }
+            g.x += g.vx;
+            if (g.x < sideMargin) {
+              g.x = sideMargin;
+              g.vx = Math.abs(g.vx) * 0.35;
+            } else if (g.x > this._w - sideMargin) {
+              g.x = this._w - sideMargin;
+              g.vx = -Math.abs(g.vx) * 0.35;
+            }
+            g.rot += g.vx / Math.max(6, g.size * 0.52);
+            if (Math.abs(g.vx) > 0.65 && Math.random() < 0.16 && this._chunks.length < MAX_CHUNKS) {
+              this._chunks.push({
+                x: g.x - Math.sign(g.vx) * g.size * 0.35,
+                y: g.y - 2,
+                r: 1.1 + Math.random() * 1.1,
+                vx: -g.vx * 0.25 + (-0.3 + Math.random() * 0.6),
+                vy: -0.7 - Math.random() * 0.6,
+                alpha: 0.72,
+                originEl: null,
+              });
+            }
+          } else {
+            const targetRot = Math.round(g.rot / halfPi) * halfPi + Math.atan(slope);
+            g.rot += (targetRot - g.rot) * 0.16;
+          }
+
           const fb = Math.max(
             0,
             Math.min(this._bottomBins.length - 1, Math.round(g.x / BIN_PX))
           );
           const rawFloorY = this._h - this._bottomBins[fb] + 1;
-          g.y = isMobile ? Math.min(rawFloorY, this._h - 8) : rawFloorY;
+          const targetY = isMobile ? Math.min(rawFloorY, this._h - 8) : rawFloorY;
+          // If snow below was suddenly carved/melted away, drop back into freefall!
+          if (targetY - g.y > 10) {
+            g.landed = false;
+            g.vy = 0.35;
+            g.vrot = g.vx / Math.max(7, g.size * 0.55);
+          } else {
+            g.y = targetY;
+          }
         }
         continue;
       }
@@ -2724,7 +2894,6 @@ export class SnowDriftElement extends BaseElement {
       g.y += g.vy;
       g.rot += g.vrot;
 
-      const sideMargin = isMobile ? 20 : 14;
       if (g.x < sideMargin) {
         g.x = sideMargin;
         g.vx = Math.abs(g.vx) * 0.45;
@@ -2749,6 +2918,7 @@ export class SnowDriftElement extends BaseElement {
 
         // Check visible, unoccluded DOM surfaces first so gifts perch nicely on cards and avatars
         let hitSurf = null;
+        let hitSlope = 0;
         for (let s = 0; s < this._visibleSurfaces.length; s++) {
           const surf = this._visibleSurfaces[s];
           if (surf.shape === "text") continue;
@@ -2765,6 +2935,7 @@ export class SnowDriftElement extends BaseElement {
           if (this._isPointNearSnowControl(g.x, topY)) continue;
           if (g.y >= topY - 2 && g.y <= baseY + 8) {
             hitSurf = surf;
+            hitSlope = sampleSurfaceSlope(surf, bIdx, BIN_PX);
             g.y = topY + 1;
             depositOnSurface(surf, localBin, 2.2, 0.9, BIN_PX);
             break;
@@ -2772,24 +2943,45 @@ export class SnowDriftElement extends BaseElement {
         }
 
         if (hitSurf) {
+          if (g.vy > 1.65 && (g.bounces || 0) < 1) {
+            g.bounces = (g.bounces || 0) + 1;
+            g.vy = -g.vy * 0.26;
+            g.vx = g.vx * 0.55 + hitSlope * 1.45;
+            g.vrot = g.vx / Math.max(6, g.size * 0.55);
+            this._emitLandingPuff(g.x, g.y);
+            continue;
+          }
           g.landed = true;
           g.surfaceEl = hitSurf.el || null;
           g.isSticky = Boolean(hitSurf.isSticky);
           g.localXOffset = g.x - hitSurf.left;
-          g.vx = 0;
+          g.vx = g.vx * 0.52 + hitSlope * 0.95;
           g.vy = 0;
           g.vrot = 0;
-          g.rot = Math.max(-0.14, Math.min(0.14, g.rot * 0.25));
-          this._stats.giftsDropped++;
-          this._emitLandingPuff(g.x, g.y);
-          this.dispatchEvent(
-            new CustomEvent("snow-drift:gift", {
-              bubbles: true,
-              composed: true,
-              detail: { action: "landed", element: hitSurf.el || null, x: g.x, y: g.y },
-            })
-          );
+          if (!g.countedLanded) {
+            g.countedLanded = true;
+            this._stats.giftsDropped++;
+            this._emitLandingPuff(g.x, g.y);
+            this.dispatchEvent(
+              new CustomEvent("snow-drift:gift", {
+                bubbles: true,
+                composed: true,
+                detail: { action: "landed", element: hitSurf.el || null, x: g.x, y: g.y },
+              })
+            );
+          }
         } else if (floorOn && g.y >= groundY - 1) {
+          const floorSlope = sampleFloorSlope(this._bottomBins, gBin, BIN_PX);
+          if (g.vy > 1.65 && (g.bounces || 0) < 1) {
+            g.bounces = (g.bounces || 0) + 1;
+            g.y = groundY - 1;
+            g.vy = -g.vy * 0.28;
+            g.vx = g.vx * 0.55 + floorSlope * 1.55;
+            g.vrot = g.vx / Math.max(6, g.size * 0.55);
+            depositBottom(this._bottomBins, g.x / BIN_PX, 2.0, maxBottomH, 0.7);
+            this._emitLandingPuff(g.x, groundY);
+            continue;
+          }
           if (this._isPointNearSnowControl(g.x, groundY)) {
             g.x =
               g.x > this._w * 0.5
@@ -2800,21 +2992,279 @@ export class SnowDriftElement extends BaseElement {
           g.surfaceEl = null;
           g.isSticky = true;
           g.y = groundY + 1;
-          g.vx = 0;
+          g.vx = g.vx * 0.55 + floorSlope * 1.05;
           g.vy = 0;
           g.vrot = 0;
-          g.rot = Math.max(-0.14, Math.min(0.14, g.rot * 0.25));
           depositBottom(this._bottomBins, g.x / BIN_PX, 2.4, maxBottomH, 0.9);
-          this._stats.giftsDropped++;
-          this._emitLandingPuff(g.x, g.y);
-          this.dispatchEvent(
-            new CustomEvent("snow-drift:gift", {
-              bubbles: true,
-              composed: true,
-              detail: { action: "landed", element: null, x: g.x, y: g.y },
-            })
-          );
+          if (!g.countedLanded) {
+            g.countedLanded = true;
+            this._stats.giftsDropped++;
+            this._emitLandingPuff(g.x, g.y);
+            this.dispatchEvent(
+              new CustomEvent("snow-drift:gift", {
+                bubbles: true,
+                composed: true,
+                detail: { action: "landed", element: null, x: g.x, y: g.y },
+              })
+            );
+          }
         }
+      }
+    }
+
+    // Gentle gift-vs-gift horizontal separation so tumbling boxes settle side-by-side in valleys
+    const nGifts = this._santaGifts.length;
+    for (let a = 0; a < nGifts; a++) {
+      const ga = this._santaGifts[a];
+      if (!ga.landed || ga.surfaceEl) continue;
+      for (let b = a + 1; b < nGifts; b++) {
+        const gb = this._santaGifts[b];
+        if (!gb.landed || gb.surfaceEl) continue;
+        if (Math.abs(ga.y - gb.y) > 18) continue;
+        const minSep = (ga.size + gb.size) * 0.46;
+        const dx = gb.x - ga.x;
+        if (Math.abs(dx) < minSep) {
+          const push = (dx >= 0 ? 1 : -1) * (minSep - Math.abs(dx)) * 0.045;
+          ga.vx -= push;
+          gb.vx += push;
+        }
+      }
+    }
+  }
+
+  _stepRudolphDefrost(sf) {
+    if (!sf || sf.done || !sf.defrost || sf.defrost === "off") return;
+    const nose = getRudolphNoseCoords(sf);
+    if (!nose) return;
+
+    const prevX = sf.prevNoseX !== null && sf.prevNoseX !== undefined ? sf.prevNoseX : nose.x;
+    const prevY = sf.prevNoseY !== null && sf.prevNoseY !== undefined ? sf.prevNoseY : nose.y;
+    sf.prevNoseX = nose.x;
+    sf.prevNoseY = nose.y;
+
+    if (nose.x < -60 || nose.x > this._w + 60) {
+      sf.meltingNow = Math.max(0, (sf.meltingNow || 0) - 0.12);
+      return;
+    }
+
+    const mode = sf.defrost;
+    const boreR = 34 * (sf.scale || 1);
+    const meltR = 46 * (sf.scale || 1);
+    let didMelt = false;
+
+    const emitNoseSteam = (sx, sy, count = 1) => {
+      for (let k = 0; k < count && this._thawSteam.length < 95; k++) {
+        this._thawSteam.push({
+          x: sx + (-8 + Math.random() * 16),
+          y: sy + (-6 + Math.random() * 12),
+          vx: -sf.dir * (0.25 + Math.random() * 0.55) + this._windCurrent * 0.08,
+          vy: -0.6 - Math.random() * 0.75,
+          r: 4.5 + Math.random() * 6,
+          alpha: 0.34,
+        });
+      }
+      if (Math.random() < 0.25 && this._chunks.length < MAX_CHUNKS) {
+        this._chunks.push({
+          x: sx + (-6 + Math.random() * 12),
+          y: sy + 6,
+          r: 1.3 + Math.random() * 1.1,
+          vx: -sf.dir * (0.3 + Math.random() * 0.5),
+          vy: 0.9 + Math.random() * 1.2,
+          alpha: 0.78,
+          originEl: null,
+          tunnel: mode === "tunnel",
+          floorLimitY: sy + boreR + 8,
+        });
+      }
+    };
+
+    // Melt window corner frost along Rudolph's path
+    if (this._frostEnabled && nose.x >= 0 && nose.x <= this._w) {
+      this._frost.wipeAt(nose.x, nose.y, this._w, this._h);
+    }
+
+    // Shatter nearby icicles & melt card snowdrifts near Rudolph's warm nose
+    if (this._iciclesEnabled) {
+      shatterIciclesNear(this._visibleSurfaces, nose.x, nose.y, meltR, this._iceShards);
+    }
+    const segMinX = Math.min(prevX, nose.x) - meltR;
+    const segMaxX = Math.max(prevX, nose.x) + meltR;
+    for (let s = 0; s < this._visibleSurfaces.length; s++) {
+      const surf = this._visibleSurfaces[s];
+      if (surf.right < segMinX || surf.left > segMaxX) continue;
+      if (Math.abs(surf.top - nose.y) > meltR + 28) continue;
+      const bStart = Math.max(surf.minBin, Math.floor((segMinX - surf.left) / BIN_PX));
+      const bEnd = Math.min(surf.maxBin, Math.ceil((segMaxX - surf.left) / BIN_PX));
+      for (let b = bStart; b <= bEnd; b++) {
+        if (surf.bins[b] <= 0.3) continue;
+        const bx = surf.left + b * BIN_PX;
+        const by = baseSurfaceY(surf, b, BIN_PX) - surf.bins[b];
+        const dist = Math.hypot(bx - nose.x, by - nose.y);
+        if (dist < meltR) {
+          const cut = (1 - dist / meltR) * 4.2;
+          surf.bins[b] = Math.max(0, surf.bins[b] - cut);
+          didMelt = true;
+        }
+      }
+    }
+
+    // Floor snowbank interaction: "plow" vs "tunnel" (mole burrow)
+    if (this._floorEnabled && this._bottomBins.length > 2) {
+      const len = this._bottomBins.length;
+      if (mode === "plow") {
+        const bStart = Math.max(0, Math.floor((Math.min(prevX, nose.x) - meltR) / BIN_PX));
+        const bEnd = Math.min(len - 1, Math.ceil((Math.max(prevX, nose.x) + meltR) / BIN_PX));
+        for (let b = bStart; b <= bEnd; b++) {
+          const bx = b * BIN_PX;
+          const dx = Math.max(0, Math.min(Math.abs(bx - nose.x), Math.abs(bx - prevX)));
+          const effDx = bx >= Math.min(prevX, nose.x) && bx <= Math.max(prevX, nose.x) ? 0 : dx;
+          if (effDx >= meltR) continue;
+          const plowBottomY = nose.y + Math.sqrt(Math.max(0, meltR * meltR - effDx * effDx)) * 0.9;
+          const targetH = Math.max(0, this._h - plowBottomY);
+          const curH = this._bottomBins[b];
+          if (curH > targetH + 0.4) {
+            const excess = curH - targetH;
+            const cut = Math.min(excess, Math.max(22, excess * 0.65));
+            this._bottomBins[b] = curH - cut;
+            didMelt = true;
+            if (excess > 24 && Math.random() < 0.08 && this._chunks.length < MAX_CHUNKS) {
+              this._chunks.push({
+                x: bx,
+                y: this._h - curH + Math.random() * Math.min(excess, 48),
+                r: 1.8 + Math.random() * 2.2,
+                vx: -sf.dir * (0.4 + Math.random() * 1.1) + this._windCurrent * 0.12,
+                vy: 0.6 + Math.random() * 1.4,
+                alpha: 0.84,
+                originEl: null,
+              });
+            }
+          }
+        }
+        if (didMelt) {
+          emitNoseSteam(nose.x, nose.y, 2);
+        }
+      } else if (mode === "tunnel") {
+        const spanDist = Math.hypot(nose.x - prevX, nose.y - prevY);
+        const steps = Math.max(1, Math.min(18, Math.ceil(spanDist / 12)));
+        for (let st = 1; st <= steps; st++) {
+          const t = st / steps;
+          const px = prevX + (nose.x - prevX) * t;
+          const py = prevY + (nose.y - prevY) * t;
+          if (px < -10 || px > this._w + 10) continue;
+          const bIdx = Math.max(0, Math.min(len - 1, Math.round(px / BIN_PX)));
+          const snowTopY = this._h - this._bottomBins[bIdx];
+
+          if (snowTopY < py - boreR * 0.52) {
+            // Deep buried snow overhead — bore a hollow mole tunnel!
+            const last = this._rudolphTunnels[this._rudolphTunnels.length - 1];
+            if (!last || Math.hypot(px - last.x, py - last.y) >= 10) {
+              if (this._rudolphTunnels.length >= 180) this._rudolphTunnels.shift();
+              this._rudolphTunnels.push({
+                x: px,
+                y: py + 4 * (sf.scale || 1),
+                r: boreR,
+                maxR: boreR,
+                dir: sf.dir,
+                collapsing: false,
+                settleLeft: boreR * 1.15,
+                glow: 1,
+              });
+            }
+            didMelt = true;
+          } else if (snowTopY < py + boreR * 0.85) {
+            // Skimming the top of a shallower snowdrift — melt cleanly from above
+            const halfW = Math.ceil(boreR / BIN_PX);
+            for (let k = -halfW; k <= halfW; k++) {
+              const idx = bIdx + k;
+              if (idx < 0 || idx >= len) continue;
+              const dx = k * BIN_PX;
+              const cutBottomY = py + Math.sqrt(Math.max(0, boreR * boreR - dx * dx)) * 0.85;
+              const targetH = Math.max(0, this._h - cutBottomY);
+              if (this._bottomBins[idx] > targetH) {
+                this._bottomBins[idx] = Math.max(targetH, this._bottomBins[idx] - 14);
+                didMelt = true;
+              }
+            }
+          }
+        }
+        if (didMelt) {
+          emitNoseSteam(nose.x, nose.y, 2);
+        }
+      }
+    }
+
+    sf.meltingNow = didMelt
+      ? Math.min(1, (sf.meltingNow || 0) + 0.25)
+      : Math.max(0, (sf.meltingNow || 0) - 0.08);
+  }
+
+  _stepRudolphTunnels(sf) {
+    if (this._rudolphTunnels.length === 0) return;
+    const tailX = sf && !sf.done ? getSleighTailX(sf) : null;
+    const len = this._bottomBins.length;
+
+    for (let i = this._rudolphTunnels.length - 1; i >= 0; i--) {
+      const seg = this._rudolphTunnels[i];
+      if (seg.glow > 0) seg.glow = Math.max(0, seg.glow - 0.032);
+
+      if (!seg.collapsing) {
+        if (
+          tailX === null ||
+          (seg.dir === 1 && tailX > seg.x + seg.maxR * 0.35) ||
+          (seg.dir === -1 && tailX < seg.x - seg.maxR * 0.35)
+        ) {
+          seg.collapsing = true;
+        }
+      }
+
+      if (len > 1) {
+        const midB = Math.max(0, Math.min(len - 1, Math.round(seg.x / BIN_PX)));
+        const curSnowTopY = this._h - this._bottomBins[midB];
+        if (curSnowTopY >= seg.y + seg.r * 0.55) {
+          this._rudolphTunnels.splice(i, 1);
+          continue;
+        }
+
+        if (seg.collapsing) {
+          // Ceiling caves in from top down behind Santa like a mole burrow ("kret")!
+          const shrink = 0.34 + (1 - seg.r / Math.max(1, seg.maxR)) * 0.24;
+          seg.r -= shrink;
+          seg.y += shrink * 0.48;
+
+          // Spawn falling snow chunks breaking off the collapsing tunnel roof
+          if (seg.r > 5 && Math.random() < 0.36 && this._chunks.length < MAX_CHUNKS) {
+            this._chunks.push({
+              x: seg.x + (-0.65 + Math.random() * 1.3) * seg.maxR,
+              y: seg.y - seg.r + 1,
+              r: 1.6 + Math.random() * 2.1,
+              vx: this._windCurrent * 0.08 + (-0.35 + Math.random() * 0.7),
+              vy: 0.65 + Math.random() * 1.45,
+              alpha: 0.88,
+              originEl: null,
+              tunnel: true,
+              floorLimitY: seg.y + seg.r + 2,
+            });
+          }
+
+          // Settle the snow column overhead downward as the tunnel roof collapses into the cavity
+          if (seg.settleLeft > 0) {
+            const drop = Math.min(seg.settleLeft, shrink * 1.12);
+            seg.settleLeft -= drop;
+            const spanBins = Math.max(2, Math.round(seg.maxR / BIN_PX));
+            for (let k = -spanBins; k <= spanBins; k++) {
+              const idx = midB + k;
+              if (idx < 0 || idx >= len) continue;
+              const weight = Math.cos((k / (spanBins + 1)) * Math.PI * 0.5);
+              this._bottomBins[idx] = Math.max(0, this._bottomBins[idx] - drop * weight * 0.38);
+            }
+          }
+
+          if (seg.r <= 1.5) {
+            this._rudolphTunnels.splice(i, 1);
+          }
+        }
+      } else {
+        this._rudolphTunnels.splice(i, 1);
       }
     }
   }
@@ -2935,7 +3385,13 @@ export class SnowDriftElement extends BaseElement {
       this._santaMode !== "off" &&
       this._frameCounter >= this._nextSantaFrame
     ) {
-      this.flySanta();
+      const openSkyH = this._h - this._maxFloorSnowHeight();
+      if (this._santaDefrost === "off" && openSkyH < 96) {
+        // Screen is buried and Rudolph defrost is off: defer Santa until snow clears
+        this._nextSantaFrame = this._frameCounter + 120;
+      } else {
+        this.flySanta();
+      }
     }
     if (this._santaFlight) {
       const sf = this._santaFlight;
@@ -2951,6 +3407,10 @@ export class SnowDriftElement extends BaseElement {
         this._santaFlight = null;
         this._scheduleNextSanta(false);
       } else {
+        // Rudolph's warm red nose defrost (Thermal Plow or Mole Tunnel)
+        if (sf.defrost && sf.defrost !== "off") {
+          this._stepRudolphDefrost(sf);
+        }
         // #12 Precision Santa chimney present drop when flying overhead!
         if (
           chimneysOn &&
@@ -2997,6 +3457,9 @@ export class SnowDriftElement extends BaseElement {
         }
       }
     }
+    if (this._rudolphTunnels.length > 0) {
+      this._stepRudolphTunnels(this._santaFlight);
+    }
     if (this._santaDust.length > 0) {
       stepSantaDust(this._santaDust, this._windCurrent);
     }
@@ -3019,7 +3482,8 @@ export class SnowDriftElement extends BaseElement {
       (normX) => {
         this._stats.birdsSpooked++;
         this._audio.playBirdChirp(normX * 2 - 1);
-      }
+      },
+      this._floorEnabled ? this._bottomBins : null
     );
     if (chimneysOn || this._chimneys.smoke.length > 0) {
       this._chimneys.step(chimneysOn, this._windCurrent, this._frameCounter);
@@ -3060,7 +3524,8 @@ export class SnowDriftElement extends BaseElement {
               (normX) => {
                 this._stats.birdsSpooked++;
                 this._audio.playBirdChirp(normX * 2 - 1);
-              }
+              },
+              this._floorEnabled ? this._bottomBins : null
             );
           }
         },
@@ -3150,12 +3615,17 @@ export class SnowDriftElement extends BaseElement {
       drawVolumetricLights(ctx, this._domLights, sfActive, isDark);
     }
 
-    // Draw Santa convoy & stardust behind foreground snowflakes so snow swirls around the sleigh!
-    if (this._santaDust.length > 0) {
-      drawSantaDust(ctx, this._santaDust, isDark);
-    }
-    if (sfActive) {
-      drawSantaFlight(ctx, sfActive, isDark);
+    // Draw Santa convoy & stardust behind foreground snowflakes when flying in open sky.
+    // When Rudolph defrost (plow/tunnel) is active, Santa renders after _drawBottomDrift
+    // so he stays crisp inside the carved mole tunnel or steaming snowbank valley.
+    const santaOverFloor = Boolean(sfActive && sfActive.drawOverFloor);
+    if (!santaOverFloor) {
+      if (this._santaDust.length > 0) {
+        drawSantaDust(ctx, this._santaDust, isDark);
+      }
+      if (sfActive) {
+        drawSantaFlight(ctx, sfActive, isDark);
+      }
     }
 
     // 1. Falling snowflakes
@@ -3296,14 +3766,29 @@ export class SnowDriftElement extends BaseElement {
       }
     }
 
-    // 2. Tumbling avalanche & brush spray chunks
+    // 2. Tumbling avalanche, brush spray & collapsing mole-tunnel snow chunks
+    const tunnelChunks = [];
     for (let k = this._chunks.length - 1; k >= 0; k--) {
       const ch = this._chunks[k];
-      ch.vy = Math.min(5.6, ch.vy + 0.095);
+      ch.vy = Math.min(5.6, ch.vy + (ch.tunnel ? 0.115 : 0.095));
       ch.vx = ch.vx * 0.992 + this._windCurrent * 0.012;
       ch.x += ch.vx;
       ch.y += ch.vy;
-      ch.alpha -= 0.003;
+      ch.alpha -= ch.tunnel ? 0.012 : 0.003;
+
+      if (ch.tunnel) {
+        if (
+          ch.alpha <= 0.06 ||
+          ch.y >= (ch.floorLimitY || this._h) ||
+          ch.x < 0 ||
+          ch.x > this._w
+        ) {
+          this._chunks.splice(k, 1);
+        } else {
+          tunnelChunks.push(ch);
+        }
+        continue;
+      }
 
       if (
         ch.alpha <= 0.06 ||
@@ -3378,18 +3863,13 @@ export class SnowDriftElement extends BaseElement {
         this._drawSurfaceDrift(vs, isDark, palette);
       }
     }
-    if (
-      iciclesOn ||
-      this._iceShards.length > 0 ||
-      this._iceDrips.length > 0 ||
-      this._thawSteam.length > 0
-    ) {
+    if (iciclesOn || this._iceShards.length > 0 || this._iceDrips.length > 0) {
       drawIceAndSteam(
         ctx,
         nonStickySurfaces,
         this._iceShards,
         this._iceDrips,
-        this._thawSteam,
+        [],
         iciclesOn,
         isDark
       );
@@ -3416,6 +3896,29 @@ export class SnowDriftElement extends BaseElement {
       drawIceAndSteam(ctx, stickySurfaces, [], [], [], iciclesOn, isDark);
     }
     this._drawBottomDrift(maxBottomH, isDark, palette);
+    // Draw snow chunks falling from collapsing mole-tunnel ceiling right inside the cleared tunnel!
+    if (tunnelChunks.length > 0) {
+      for (let tc = 0; tc < tunnelChunks.length; tc++) {
+        const ch = tunnelChunks[tc];
+        ctx.beginPath();
+        ctx.arc(ch.x, ch.y, ch.r, 0, Math.PI * 2);
+        ctx.fillStyle = isDark
+          ? `rgba(238, 246, 255, ${ch.alpha.toFixed(2)})`
+          : `rgba(128, 166, 204, ${ch.alpha.toFixed(2)})`;
+        ctx.fill();
+      }
+    }
+    if (santaOverFloor) {
+      if (this._santaDust.length > 0) {
+        drawSantaDust(ctx, this._santaDust, isDark);
+      }
+      if (sfActive) {
+        drawSantaFlight(ctx, sfActive, isDark);
+      }
+    }
+    if (this._thawSteam.length > 0) {
+      drawIceAndSteam(ctx, [], [], [], this._thawSteam, false, isDark);
+    }
     if (this._santaGifts.length > 0) {
       const fgOrStickyGifts = this._santaGifts.filter((g) => !g.landed || g.isSticky);
       if (fgOrStickyGifts.length > 0) {

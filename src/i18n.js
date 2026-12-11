@@ -73,6 +73,7 @@ const LOCALES = {
       "fly-now": "Fly Now!",
       "drop-gifts": "Drop Gifts! 🎁",
       "santa-gifts": "Gifts: {val}",
+      "santa-defrost": "Rudolph: {val}",
       "santa-speed": "Speed: {val}",
       "santa-team": "Team: {val}",
       chimneys: "Chimneys",
@@ -95,6 +96,11 @@ const LOCALES = {
       rain: "rain",
       rare: "rare",
       off: "off",
+    },
+    defrostVals: {
+      off: "off",
+      plow: "plow 🔥",
+      tunnel: "mole tunnel",
     },
     speedVals: {
       chill: "chill",
@@ -174,6 +180,7 @@ const LOCALES = {
       "fly-now": "Leć teraz!",
       "drop-gifts": "Zrzuć prezenty! 🎁",
       "santa-gifts": "Prezenty: {val}",
+      "santa-defrost": "Rudolf: {val}",
       "santa-speed": "Prędkość: {val}",
       "santa-team": "Zaprzęg: {val}",
       chimneys: "Kominy",
@@ -196,6 +203,11 @@ const LOCALES = {
       rain: "deszcz",
       rare: "rzadko",
       off: "wył.",
+    },
+    defrostVals: {
+      off: "wył.",
+      plow: "pług 🔥",
+      tunnel: "tunel (kret)",
     },
     speedVals: {
       chill: "relaks",
@@ -275,6 +287,7 @@ const LOCALES = {
       "fly-now": "Jetzt fliegen!",
       "drop-gifts": "Geschenke abwerfen! 🎁",
       "santa-gifts": "Geschenke: {val}",
+      "santa-defrost": "Rudolph: {val}",
       "santa-speed": "Tempo: {val}",
       "santa-team": "Gespann: {val}",
       chimneys: "Kamine",
@@ -297,6 +310,11 @@ const LOCALES = {
       rain: "Regen",
       rare: "selten",
       off: "aus",
+    },
+    defrostVals: {
+      off: "aus",
+      plow: "Pflug 🔥",
+      tunnel: "Tunnel",
     },
     speedVals: {
       chill: "ruhig",
@@ -341,6 +359,7 @@ export function registerLocale(code, dict) {
     chips: { ...base.chips, ...(dict.chips || {}) },
     flakeVals: { ...base.flakeVals, ...(dict.flakeVals || {}) },
     giftVals: { ...base.giftVals, ...(dict.giftVals || {}) },
+    defrostVals: { ...base.defrostVals, ...(dict.defrostVals || {}) },
     speedVals: { ...base.speedVals, ...(dict.speedVals || {}) },
   };
   if (!SUPPORTED_LANGS.includes(key)) {

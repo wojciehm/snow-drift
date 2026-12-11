@@ -170,6 +170,33 @@ export function baseSurfaceY(surf, binIdx, binPx = BIN_PX) {
 }
 
 /**
+ * Computes local screen-space slope (dY / dX) along a snowbank top surface.
+ * Positive slope means the snow slopes downward to the right (+x).
+ */
+export function sampleFloorSlope(bottomBins, binIdx, binPx = BIN_PX) {
+  const len = bottomBins ? bottomBins.length : 0;
+  if (len < 3) return 0;
+  const bL = Math.max(0, Math.min(len - 1, binIdx - 2));
+  const bR = Math.max(0, Math.min(len - 1, binIdx + 2));
+  if (bR <= bL) return 0;
+  return (bottomBins[bL] - bottomBins[bR]) / ((bR - bL) * binPx);
+}
+
+/**
+ * Computes local screen-space slope (dY / dX) along a DOM surface + snowdrift cap.
+ * Accounts for both circular border-radius curvature and accumulated snow height.
+ */
+export function sampleSurfaceSlope(surf, binIdx, binPx = BIN_PX) {
+  if (!surf || !surf.bins || surf.maxBin <= surf.minBin) return 0;
+  const bL = Math.max(surf.minBin, Math.min(surf.maxBin, binIdx - 2));
+  const bR = Math.max(surf.minBin, Math.min(surf.maxBin, binIdx + 2));
+  if (bR <= bL) return 0;
+  const yL = baseSurfaceY(surf, bL, binPx) - surf.bins[bL];
+  const yR = baseSurfaceY(surf, bR, binPx) - surf.bins[bR];
+  return (yR - yL) / ((bR - bL) * binPx);
+}
+
+/**
  * Local snow-retention factor [0..1] based on surface curvature and corner proximity.
  */
 export function slopeFactor(surf, binIdx, binPx = BIN_PX) {

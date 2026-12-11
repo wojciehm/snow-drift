@@ -161,6 +161,23 @@ function baseSurfaceY(surf, binIdx, binPx = BIN_PX) {
   }
   return surf.top + 1;
 }
+function sampleFloorSlope(bottomBins, binIdx, binPx = BIN_PX) {
+  const len = bottomBins ? bottomBins.length : 0;
+  if (len < 3) return 0;
+  const bL = Math.max(0, Math.min(len - 1, binIdx - 2));
+  const bR = Math.max(0, Math.min(len - 1, binIdx + 2));
+  if (bR <= bL) return 0;
+  return (bottomBins[bL] - bottomBins[bR]) / ((bR - bL) * binPx);
+}
+function sampleSurfaceSlope(surf, binIdx, binPx = BIN_PX) {
+  if (!surf || !surf.bins || surf.maxBin <= surf.minBin) return 0;
+  const bL = Math.max(surf.minBin, Math.min(surf.maxBin, binIdx - 2));
+  const bR = Math.max(surf.minBin, Math.min(surf.maxBin, binIdx + 2));
+  if (bR <= bL) return 0;
+  const yL = baseSurfaceY(surf, bL, binPx) - surf.bins[bL];
+  const yR = baseSurfaceY(surf, bR, binPx) - surf.bins[bR];
+  return (yR - yL) / ((bR - bL) * binPx);
+}
 function slopeFactor(surf, binIdx, binPx = BIN_PX) {
   if (surf.shape === "circle") {
     const nx = (binIdx * binPx - surf.radius) / Math.max(1, surf.radius);
@@ -421,6 +438,42 @@ function normalizeGiftMode(val) {
   }
   return "normal";
 }
+function normalizeSantaDefrost(val) {
+  if (val === null || val === void 0 || val === "") return "off";
+  const clean = String(val).trim().toLowerCase();
+  if (clean === "tunnel" || clean === "mole" || clean === "kret" || clean === "burrow" || clean === "dig") {
+    return "tunnel";
+  }
+  if (clean === "plow" || clean === "melt" || clean === "heat" || clean === "thermal" || clean === "on" || clean === "true" || clean === "1") {
+    return "plow";
+  }
+  return "off";
+}
+function getRudolphNoseCoords(flight) {
+  if (!flight || flight.done) return null;
+  const s = flight.scale || 1;
+  const pitch = Math.max(
+    -0.28,
+    Math.min(0.28, Math.atan2(flight.vy || 0, Math.abs(flight.vx || 1)))
+  );
+  const leadIdx = Math.max(0, (flight.reindeer || 1) - 1);
+  const rx = 54 + leadIdx * 32;
+  const ry = -2 + Math.sin((flight.gallopPhase || 0) - leadIdx * 0.85) * 3.4;
+  const lx = rx + 18.8;
+  const ly = ry - 11.5;
+  const cosP = Math.cos(pitch);
+  const sinP = Math.sin(pitch);
+  return {
+    x: flight.x + (lx * cosP - ly * sinP) * s * flight.dir,
+    y: flight.y + (lx * sinP + ly * cosP) * s,
+    r: 34 * s
+  };
+}
+function getSleighTailX(flight) {
+  if (!flight) return 0;
+  const tailLocal = (flight.elves || 0) >= 3 ? 96 : 46;
+  return flight.x - flight.dir * tailLocal * (flight.scale || 1);
+}
 function clampSantaInt(val, fallback, min, max) {
   const n = parseInt(val, 10);
   if (!Number.isFinite(n)) return fallback;
@@ -435,9 +488,29 @@ function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.random) {
   const teamSpan = (58 + reindeer * 32 + (elves >= 3 ? 62 : 12)) * scale;
   const startX = dir === 1 ? -teamSpan - 40 : viewportW + teamSpan + 40;
   const endX = dir === 1 ? viewportW + teamSpan + 60 : -teamSpan - 60;
-  const minY = Math.max(68, viewportH * 0.11);
-  const maxY = Math.max(minY + 40, Math.min(viewportH * 0.46, viewportH - 180));
-  const baseY = minY + rng() * (maxY - minY);
+  const defrost = normalizeSantaDefrost(opts.defrost);
+  const maxFloorSnow = Math.max(0, Number(opts.maxFloorSnow) || 0);
+  const snowTopY = viewportH - maxFloorSnow;
+  let minY = Math.max(68, viewportH * 0.11);
+  let maxY = Math.max(minY + 40, Math.min(viewportH * 0.46, viewportH - 180));
+  if (defrost === "off" && maxFloorSnow > 0) {
+    const skyCeiling = snowTopY - 52 * scale;
+    maxY = Math.min(maxY, skyCeiling);
+    minY = Math.min(minY, Math.max(46, maxY - 24));
+    if (maxY < minY) maxY = minY;
+  } else if (defrost === "tunnel" && maxFloorSnow > 130) {
+    minY = Math.max(58, snowTopY + 46 * scale);
+    maxY = Math.max(minY + 12, Math.min(viewportH - 76 * scale, viewportH * 0.72));
+    if (minY > maxY) minY = maxY;
+  } else if (defrost === "plow" && maxFloorSnow > 90) {
+    minY = Math.max(58, snowTopY - 10 * scale);
+    maxY = Math.max(
+      minY + 12,
+      Math.min(viewportH - 76 * scale, snowTopY + Math.min(130, maxFloorSnow * 0.42))
+    );
+    if (minY > maxY) minY = maxY;
+  }
+  const baseY = minY + rng() * Math.max(0, maxY - minY);
   const waveAmp = (16 + rng() * 24) * scale;
   const waveFreq = 32e-4 + rng() * 18e-4;
   const wavePhase = rng() * Math.PI * 2;
@@ -479,6 +552,11 @@ function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.random) {
     gallopPhase: rng() * Math.PI * 2,
     tick: 0,
     giftMode,
+    defrost,
+    meltingNow: 0,
+    drawOverFloor: defrost !== "off",
+    prevNoseX: null,
+    prevNoseY: null,
     dropXs,
     nextDropIdx: 0,
     message: opts.message !== void 0 ? String(opts.message) : "",
@@ -524,6 +602,8 @@ function createGiftObject(x, y, vx, vy, scale = 1, rng = Math.random) {
     idlePhase: rng() * Math.PI * 2,
     palette: pal,
     landed: false,
+    bounces: 0,
+    countedLanded: false,
     surfaceEl: null,
     isSticky: false,
     localXOffset: 0,
@@ -688,7 +768,7 @@ function drawElf(ctx, x, y, wavePhase, hatHue, isDark, scaleHint = 1) {
   ctx.fill();
   ctx.restore();
 }
-function drawReindeer(ctx, rx, ry, stridePhase, isRudolph, isDark) {
+function drawReindeer(ctx, rx, ry, stridePhase, isRudolph, isDark, meltHeat = 0) {
   ctx.save();
   ctx.translate(rx, ry);
   const pitch = Math.cos(stridePhase) * 0.065;
@@ -758,17 +838,20 @@ function drawReindeer(ctx, rx, ry, stridePhase, isRudolph, isDark) {
   ctx.arc(8.6, 1.8, 1.4, 0, Math.PI * 2);
   ctx.fill();
   if (isRudolph) {
-    const glow = ctx.createRadialGradient(18.8, -11.5, 0.5, 18.8, -11.5, 8.5);
-    glow.addColorStop(0, "rgba(254, 202, 202, 0.98)");
-    glow.addColorStop(0.3, "rgba(239, 68, 68, 0.85)");
+    const heat = Math.max(0, Math.min(1, meltHeat || 0));
+    const glowR = 8.5 + heat * 16;
+    const glow = ctx.createRadialGradient(18.8, -11.5, 0.5, 18.8, -11.5, glowR);
+    glow.addColorStop(0, heat > 0.15 ? "rgba(255, 247, 205, 0.99)" : "rgba(254, 202, 202, 0.98)");
+    glow.addColorStop(0.28, heat > 0.15 ? "rgba(249, 115, 22, 0.92)" : "rgba(239, 68, 68, 0.85)");
+    glow.addColorStop(0.62, `rgba(239, 68, 68, ${(0.25 + heat * 0.45).toFixed(2)})`);
     glow.addColorStop(1, "rgba(239, 68, 68, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(18.8, -11.5, 8.5, 0, Math.PI * 2);
+    ctx.arc(18.8, -11.5, glowR, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = "#ef4444";
+    ctx.fillStyle = heat > 0.25 ? "#fb923c" : "#ef4444";
     ctx.beginPath();
-    ctx.arc(18.8, -11.5, 2, 0, Math.PI * 2);
+    ctx.arc(18.8, -11.5, 2 + heat * 0.9, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -842,7 +925,15 @@ function drawSantaFlight(ctx, flight, isDark) {
   ctx.stroke();
   for (let i = 0; i < deerCoords.length; i++) {
     const dc = deerCoords[i];
-    drawReindeer(ctx, dc.rx, dc.ry, dc.stride, i === deerCoords.length - 1, isDark);
+    drawReindeer(
+      ctx,
+      dc.rx,
+      dc.ry,
+      dc.stride,
+      i === deerCoords.length - 1,
+      isDark,
+      flight.meltingNow || 0
+    );
   }
   ctx.strokeStyle = runnerCol;
   ctx.lineWidth = 2.1;
@@ -1037,11 +1128,13 @@ function drawSantaGifts(ctx, giftList, isDark) {
     const g = giftList[i];
     const sz = g.size;
     const half = sz * 0.5;
+    const rolling = g.landed && Math.abs(g.vx || 0) > 0.06;
     const idleCycle = (g.restFrames + Math.floor((g.idlePhase || 0) * 22)) % 150;
-    const wiggle = g.landed && idleCycle < 26 ? Math.sin(idleCycle / 26 * Math.PI * 4) * 0.11 : 0;
+    const wiggle = g.landed && !rolling && idleCycle < 26 ? Math.sin(idleCycle / 26 * Math.PI * 4) * 0.11 : 0;
+    const cornerLift = rolling ? Math.abs(Math.sin(g.rot * 2)) * sz * 0.14 : 0;
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha));
-    ctx.translate(g.x, g.y - half * 0.85);
+    ctx.translate(g.x, g.y - half * 0.85 - cornerLift);
     ctx.rotate(g.rot + wiggle);
     if (g.landed) {
       ctx.fillStyle = isDark ? "rgba(2, 6, 23, 0.38)" : "rgba(15, 23, 42, 0.18)";
@@ -2465,13 +2558,26 @@ var WinterBirdFlock = class {
     this.birds = [];
     this.nextSpawnTimer = 60;
   }
-  _pickSafeSurface(surfaces, avoidX, avoidY, viewportH, currentEl) {
+  _snowTopAt(x, bottomBins, viewportH) {
+    if (!bottomBins || bottomBins.length === 0) return viewportH;
+    const fb = Math.max(0, Math.min(bottomBins.length - 1, Math.round(x / BIN_PX)));
+    return viewportH - (bottomBins[fb] || 0);
+  }
+  _isSurfaceExposed(s, bottomBins, viewportH) {
+    if (s.shape !== "flat" || s.width <= 120 || s.top <= 60 || s.top >= viewportH - 70) {
+      return false;
+    }
+    if (!bottomBins || bottomBins.length === 0) return true;
+    const cx = s.left + s.width * 0.5;
+    return s.top < this._snowTopAt(cx, bottomBins, viewportH) - 24;
+  }
+  _pickSafeSurface(surfaces, avoidX, avoidY, viewportH, currentEl, bottomBins = null) {
     if (!surfaces || surfaces.length === 0) return null;
     let best = null;
     let bestScore = -1;
     for (let i = 0; i < surfaces.length; i++) {
       const s = surfaces[i];
-      if (s.shape !== "flat" || s.width <= 120 || s.top <= 60 || s.top >= viewportH - 70) {
+      if (!this._isSurfaceExposed(s, bottomBins, viewportH)) {
         continue;
       }
       const cx = s.left + s.width * 0.5;
@@ -2485,7 +2591,7 @@ var WinterBirdFlock = class {
     }
     return best;
   }
-  startleNear(x, y, radius = 140, surfaces = null, viewportW = 1280, viewportH = 720, chunks = null, onChirp = null) {
+  startleNear(x, y, radius = 140, surfaces = null, viewportW = 1280, viewportH = 720, chunks = null, onChirp = null, bottomBins = null) {
     for (let i = 0; i < this.birds.length; i++) {
       const b = this.birds[i];
       let dx = b.x - x;
@@ -2520,7 +2626,7 @@ var WinterBirdFlock = class {
         if (typeof onChirp === "function") {
           onChirp(b.x / Math.max(1, viewportW));
         }
-        const safeCard = b.spooks <= 3 ? this._pickSafeSurface(surfaces, x, y, viewportH, b.surfaceEl) : null;
+        const safeCard = b.spooks <= 3 ? this._pickSafeSurface(surfaces, x, y, viewportH, b.surfaceEl, bottomBins) : null;
         if (safeCard) {
           b.state = "relocating";
           b.surfaceEl = safeCard.el;
@@ -2536,7 +2642,8 @@ var WinterBirdFlock = class {
       let escY = uy - 0.35;
       if (b.x < 70 && escX < 0) escX = Math.abs(escX) + 0.6;
       if (b.x > viewportW - 70 && escX > 0) escX = -Math.abs(escX) - 0.6;
-      if (b.y > viewportH - 70 && escY > 0) escY = -Math.abs(escY) - 0.6;
+      const snowLimit = this._snowTopAt(b.x, bottomBins, viewportH) - 24;
+      if (b.y > Math.min(viewportH - 70, snowLimit) && escY > 0) escY = -Math.abs(escY) - 0.6;
       const escLen = Math.max(0.01, Math.hypot(escX, escY));
       escX /= escLen;
       escY /= escLen;
@@ -2551,7 +2658,7 @@ var WinterBirdFlock = class {
       }
     }
   }
-  step(enabled, surfaces, viewportW, viewportH, mouseX, mouseY, santaFlight, chunks = null, onChirp = null) {
+  step(enabled, surfaces, viewportW, viewportH, mouseX, mouseY, santaFlight, chunks = null, onChirp = null, bottomBins = null) {
     if (!enabled) {
       this.birds.length = 0;
       return;
@@ -2565,7 +2672,8 @@ var WinterBirdFlock = class {
         viewportW,
         viewportH,
         chunks,
-        onChirp
+        onChirp,
+        bottomBins
       );
     }
     if (santaFlight && !santaFlight.done) {
@@ -2577,25 +2685,30 @@ var WinterBirdFlock = class {
         viewportW,
         viewportH,
         chunks,
-        null
+        null,
+        bottomBins
       );
     }
     this.nextSpawnTimer--;
     if (this.nextSpawnTimer <= 0 && this.birds.length < 4 && surfaces.length > 0) {
       this.nextSpawnTimer = 190 + Math.floor(Math.random() * 260);
       const candidates = surfaces.filter(
-        (s) => s.shape === "flat" && s.top > 60 && s.top < viewportH - 70 && s.width > 120 && Math.hypot(s.left + s.width * 0.5 - mouseX, s.top - mouseY) > 150
+        (s) => this._isSurfaceExposed(s, bottomBins, viewportH) && Math.hypot(s.left + s.width * 0.5 - mouseX, s.top - mouseY) > 150
       );
       if (candidates.length > 0) {
         const target = candidates[Math.floor(Math.random() * candidates.length)];
         const fromLeft = Math.random() < 0.5;
         const landOffset = (0.2 + Math.random() * 0.6) * target.width;
+        const entryX = fromLeft ? -24 : viewportW + 24;
+        const entrySnowY = this._snowTopAt(fromLeft ? 0 : viewportW, bottomBins, viewportH);
+        const rawEntryY = Math.max(30, target.top - 90 - Math.random() * 70);
+        const entryY = Math.max(24, Math.min(rawEntryY, entrySnowY - 26));
         this.birds.push({
           species: Math.random() < 0.55 ? "bullfinch" : "tit",
           // gil vs sikorka
           state: "arriving",
-          x: fromLeft ? -24 : viewportW + 24,
-          y: Math.max(30, target.top - 90 - Math.random() * 70),
+          x: entryX,
+          y: entryY,
           vx: 0,
           vy: 0,
           dir: fromLeft ? 1 : -1,
@@ -2635,8 +2748,21 @@ var WinterBirdFlock = class {
           Math.min(surf.maxBin, Math.round(b.localX / BIN_PX))
         );
         const ty = baseSurfaceY(surf, bIdx, BIN_PX) - surf.bins[bIdx];
+        const targetSnowY = this._snowTopAt(tx, bottomBins, viewportH);
+        if (ty >= targetSnowY - 18) {
+          const alt = this._pickSafeSurface(surfaces, tx, ty, viewportH, surf.el, bottomBins);
+          if (alt) {
+            b.surfaceEl = alt.el;
+            b.localX = (0.18 + Math.random() * 0.64) * alt.width;
+          } else {
+            b.state = "leaving";
+            b.vx = b.dir * 4.6;
+            b.vy = -3.8;
+          }
+          continue;
+        }
         if (mouseX > -100 && Math.hypot(tx - mouseX, ty - mouseY) < 130) {
-          const alt = this._pickSafeSurface(surfaces, mouseX, mouseY, viewportH, surf.el);
+          const alt = this._pickSafeSurface(surfaces, mouseX, mouseY, viewportH, surf.el, bottomBins);
           if (alt && (b.spooks || 0) <= 3) {
             b.surfaceEl = alt.el;
             b.localX = (0.18 + Math.random() * 0.64) * alt.width;
@@ -2666,10 +2792,31 @@ var WinterBirdFlock = class {
           if (Math.abs(b.vx) > 0.25) b.dir = b.vx >= 0 ? 1 : -1;
           b.x += b.vx;
           b.y += b.vy;
+          const curSnowY = this._snowTopAt(b.x, bottomBins, viewportH);
+          if (b.y > curSnowY - 16) {
+            b.y = curSnowY - 16;
+            if (b.vy > 0) b.vy = -1.2;
+          }
         }
       } else if (b.state === "perched") {
         if (!surf || surf.top < -30 || surf.top > viewportH + 30) {
           this.birds.splice(i, 1);
+          continue;
+        }
+        const perchSnowY = this._snowTopAt(b.x, bottomBins, viewportH);
+        if (b.y >= perchSnowY - 14) {
+          const alt = this._pickSafeSurface(surfaces, b.x, b.y, viewportH, surf.el, bottomBins);
+          if (alt) {
+            b.state = "relocating";
+            b.surfaceEl = alt.el;
+            b.localX = (0.18 + Math.random() * 0.64) * alt.width;
+            b.vx = b.dir * 3.4;
+            b.vy = -3.2;
+          } else {
+            b.state = "leaving";
+            b.vx = (b.dir || 1) * 4.4;
+            b.vy = -3.8;
+          }
           continue;
         }
         b.perchTimer--;
@@ -3679,6 +3826,7 @@ var LOCALES = {
       "fly-now": "Fly Now!",
       "drop-gifts": "Drop Gifts! \u{1F381}",
       "santa-gifts": "Gifts: {val}",
+      "santa-defrost": "Rudolph: {val}",
       "santa-speed": "Speed: {val}",
       "santa-team": "Team: {val}",
       chimneys: "Chimneys",
@@ -3701,6 +3849,11 @@ var LOCALES = {
       rain: "rain",
       rare: "rare",
       off: "off"
+    },
+    defrostVals: {
+      off: "off",
+      plow: "plow \u{1F525}",
+      tunnel: "mole tunnel"
     },
     speedVals: {
       chill: "chill",
@@ -3780,6 +3933,7 @@ var LOCALES = {
       "fly-now": "Le\u0107 teraz!",
       "drop-gifts": "Zrzu\u0107 prezenty! \u{1F381}",
       "santa-gifts": "Prezenty: {val}",
+      "santa-defrost": "Rudolf: {val}",
       "santa-speed": "Pr\u0119dko\u015B\u0107: {val}",
       "santa-team": "Zaprz\u0119g: {val}",
       chimneys: "Kominy",
@@ -3802,6 +3956,11 @@ var LOCALES = {
       rain: "deszcz",
       rare: "rzadko",
       off: "wy\u0142."
+    },
+    defrostVals: {
+      off: "wy\u0142.",
+      plow: "p\u0142ug \u{1F525}",
+      tunnel: "tunel (kret)"
     },
     speedVals: {
       chill: "relaks",
@@ -3881,6 +4040,7 @@ var LOCALES = {
       "fly-now": "Jetzt fliegen!",
       "drop-gifts": "Geschenke abwerfen! \u{1F381}",
       "santa-gifts": "Geschenke: {val}",
+      "santa-defrost": "Rudolph: {val}",
       "santa-speed": "Tempo: {val}",
       "santa-team": "Gespann: {val}",
       chimneys: "Kamine",
@@ -3903,6 +4063,11 @@ var LOCALES = {
       rain: "Regen",
       rare: "selten",
       off: "aus"
+    },
+    defrostVals: {
+      off: "aus",
+      plow: "Pflug \u{1F525}",
+      tunnel: "Tunnel"
     },
     speedVals: {
       chill: "ruhig",
@@ -3944,6 +4109,7 @@ function registerLocale(code, dict) {
     chips: { ...base.chips, ...dict.chips || {} },
     flakeVals: { ...base.flakeVals, ...dict.flakeVals || {} },
     giftVals: { ...base.giftVals, ...dict.giftVals || {} },
+    defrostVals: { ...base.defrostVals, ...dict.defrostVals || {} },
     speedVals: { ...base.speedVals, ...dict.speedVals || {} }
   };
   if (!SUPPORTED_LANGS.includes(key)) {
@@ -4009,7 +4175,8 @@ var PRESET_MANAGED_ATTRS = [
   "bury",
   "scroll-physics",
   "santa-speed",
-  "santa-gifts"
+  "santa-gifts",
+  "santa-defrost"
 ];
 var SPEED_STEPS = [
   { key: "chill", num: 0.4 },
@@ -4125,12 +4292,14 @@ var RADIAL_MENU_CSS = `
 .sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=max-cap]{min-width:102px;justify-content:center}
 .sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-speed]{min-width:138px;justify-content:center}
 .sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-gifts]{min-width:134px;justify-content:center}
+.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-defrost]{min-width:146px;justify-content:center}
 .sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-team]{min-width:130px;justify-content:center}
 .sd-radial-panel[data-compact=true] .sd-chip{min-height:25px;padding:3px 7px;font-size:10.5px}
 .sd-radial-panel[data-compact=true] .sd-chip[data-chip=flakes]{min-width:114px;justify-content:center}
 .sd-radial-panel[data-compact=true] .sd-chip[data-chip=max-cap]{min-width:88px;justify-content:center}
 .sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-speed]{min-width:118px;justify-content:center}
 .sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-gifts]{min-width:114px;justify-content:center}
+.sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-defrost]{min-width:126px;justify-content:center}
 .sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-team]{min-width:110px;justify-content:center}
 .sd-radial-overlay[data-light=true] .sd-chip{background:rgba(241,245,249,.9);border-color:rgba(100,116,139,.24)}
 .sd-chip:hover{border-color:#38bdf8}
@@ -4832,6 +5001,22 @@ var RadialWheelController = class {
           }
         }
       );
+      const defMode = normalizeSantaDefrost(h.getAttribute("santa-defrost"));
+      add(
+        "santa-defrost",
+        formatChipLabel(lang, "santa-defrost", dict.defrostVals[defMode] || defMode),
+        defMode !== "off",
+        () => {
+          const next = this._cycleAttr(
+            "santa-defrost",
+            ["off", "plow", "tunnel"],
+            defMode
+          );
+          if (next !== "off" && !h.santaFlying) {
+            h.flySanta({ wake: true, defrost: next });
+          }
+        }
+      );
       const rawSpd = (h.getAttribute("santa-speed") || "1").trim().toLowerCase();
       const spdAlias = rawSpd === "normal" ? "1" : rawSpd === "slow" ? "chill" : rawSpd;
       const spdLabel = dict.speedVals[spdAlias] || rawSpd;
@@ -5112,6 +5297,7 @@ var SnowDriftElement = class extends BaseElement {
       "santa-speed",
       "santa-scale",
       "santa-gifts",
+      "santa-defrost",
       "santa-message",
       "icicles",
       "thaw",
@@ -5162,6 +5348,7 @@ var SnowDriftElement = class extends BaseElement {
     this._santaFlight = null;
     this._santaDust = [];
     this._santaGifts = [];
+    this._rudolphTunnels = [];
     this._nextSantaFrame = 300;
     this._iceShards = [];
     this._iceDrips = [];
@@ -5512,6 +5699,17 @@ var SnowDriftElement = class extends BaseElement {
           rescheduleFlightGifts(this._santaFlight, newVal ?? "normal");
         }
         break;
+      case "santa-defrost": {
+        const nextDefrost = normalizeSantaDefrost(newVal);
+        if (this._santaFlight && !this._santaFlight.done) {
+          this._santaFlight.defrost = nextDefrost;
+          this._santaFlight.drawOverFloor = nextDefrost !== "off";
+        }
+        if (nextDefrost === "off") {
+          this._rudolphTunnels.length = 0;
+        }
+        break;
+      }
       case "audio":
         this._audio.setEnabled(this.active && this._audioEnabled);
         break;
@@ -5767,6 +5965,7 @@ var SnowDriftElement = class extends BaseElement {
     this._chunks.length = 0;
     this._santaDust.length = 0;
     this._santaGifts.length = 0;
+    this._rudolphTunnels.length = 0;
     this._iceShards.length = 0;
     this._iceDrips.length = 0;
     this._thawSteam.length = 0;
@@ -5890,6 +6089,8 @@ var SnowDriftElement = class extends BaseElement {
       speed: options.speed !== void 0 ? parseSantaSpeed(options.speed, 1) : parseSantaSpeed(this.getAttribute("santa-speed"), 1),
       scale: options.scale !== void 0 ? options.scale : parseNumAttr(this.getAttribute("santa-scale"), 1, 0.45, 2.2),
       gifts: options.gifts !== void 0 ? options.gifts : this.getAttribute("santa-gifts") ?? "normal",
+      defrost: options.defrost !== void 0 ? options.defrost : this._santaDefrost,
+      maxFloorSnow: this._floorEnabled ? this._maxFloorSnowHeight() : 0,
       direction: options.direction,
       message: options.message !== void 0 ? options.message : this.getAttribute("santa-message") || ""
     };
@@ -6215,6 +6416,17 @@ var SnowDriftElement = class extends BaseElement {
   }
   get _flakeStyle() {
     return normalizeFlakeStyle(this.getAttribute("flake-style"));
+  }
+  get _santaDefrost() {
+    return normalizeSantaDefrost(this.getAttribute("santa-defrost"));
+  }
+  _maxFloorSnowHeight() {
+    if (!this._floorEnabled || this._bottomBins.length === 0) return 0;
+    let peak = 0;
+    for (let i = 0; i < this._bottomBins.length; i++) {
+      if (this._bottomBins[i] > peak) peak = this._bottomBins[i];
+    }
+    return peak;
   }
   get _iciclesEnabled() {
     return parseBoolAttr(this.getAttribute("icicles"), false);
@@ -7072,6 +7284,40 @@ var SnowDriftElement = class extends BaseElement {
       ctx.lineWidth = 0.9;
       ctx.stroke();
     }
+    if (this._rudolphTunnels.length > 0) {
+      ctx.save();
+      ctx.clip();
+      ctx.globalCompositeOperation = "destination-out";
+      for (let t = 0; t < this._rudolphTunnels.length; t++) {
+        const seg = this._rudolphTunnels[t];
+        if (seg.r <= 1.2) continue;
+        const gradCut = ctx.createRadialGradient(
+          seg.x,
+          seg.y,
+          seg.r * 0.62,
+          seg.x,
+          seg.y,
+          seg.r * 1.08
+        );
+        gradCut.addColorStop(0, "rgba(0, 0, 0, 1)");
+        gradCut.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = gradCut;
+        ctx.beginPath();
+        ctx.arc(seg.x, seg.y, seg.r * 1.08, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation = "source-over";
+      for (let t = 0; t < this._rudolphTunnels.length; t++) {
+        const seg = this._rudolphTunnels[t];
+        if (seg.r <= 2 || seg.glow <= 0.04) continue;
+        ctx.strokeStyle = `rgba(249, 115, 22, ${(seg.glow * 0.36).toFixed(2)})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(seg.x, seg.y, seg.r * 0.98, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     for (let p = 0; p < this._controlRects.length; p++) {
       const tr = this._controlRects[p];
       if (tr.isDock || tr.width < 16 || tr.height < 16) continue;
@@ -7196,6 +7442,8 @@ var SnowDriftElement = class extends BaseElement {
   _stepGifts(maxBottomH, stickyBlockers = []) {
     const floorOn = this._floorEnabled;
     const isMobile = this._isMobileViewport;
+    const sideMargin = isMobile ? 20 : 14;
+    const halfPi = Math.PI * 0.5;
     for (let i = this._santaGifts.length - 1; i >= 0; i--) {
       const g = this._santaGifts[i];
       if (g.landed) {
@@ -7222,24 +7470,111 @@ var SnowDriftElement = class extends BaseElement {
             }
           }
           if (hostSurf) {
+            const curB = Math.max(
+              hostSurf.minBin,
+              Math.min(hostSurf.maxBin, Math.round(g.localXOffset / BIN_PX))
+            );
+            const slope = sampleSurfaceSlope(hostSurf, curB, BIN_PX);
+            if (Math.abs(slope) > 0.055 || Math.abs(g.vx) > 0.05) {
+              g.vx = Math.max(
+                -4.2,
+                Math.min(4.2, (g.vx + slope * 0.34 + this._windCurrent * 6e-3) * 0.91)
+              );
+              if (Math.abs(g.vx) < 0.035 && Math.abs(slope) <= 0.055) {
+                g.vx = 0;
+              }
+              g.localXOffset += g.vx;
+              g.rot += g.vx / Math.max(6, g.size * 0.52);
+            } else {
+              const targetRot = Math.round(g.rot / halfPi) * halfPi + Math.atan(slope);
+              g.rot += (targetRot - g.rot) * 0.16;
+            }
+            const minLocal = (hostSurf.minBin + 1) * BIN_PX;
+            const maxLocal = (hostSurf.maxBin - 1) * BIN_PX;
             g.x = hostSurf.left + g.localXOffset;
+            if (g.localXOffset < minLocal || g.localXOffset > maxLocal) {
+              g.surfaceEl = null;
+              g.isSticky = false;
+              g.landed = false;
+              g.vy = 0.45;
+              g.vrot = g.vx / Math.max(7, g.size * 0.55);
+              continue;
+            }
             const bIdx = Math.max(
               hostSurf.minBin,
               Math.min(hostSurf.maxBin, Math.round(g.localXOffset / BIN_PX))
             );
-            g.y = baseSurfaceY(hostSurf, bIdx, BIN_PX) - hostSurf.bins[bIdx] + 1;
+            const nextY = baseSurfaceY(hostSurf, bIdx, BIN_PX) - hostSurf.bins[bIdx] + 1;
+            if (floorOn && this._bottomBins.length > 1) {
+              const fb = Math.max(
+                0,
+                Math.min(this._bottomBins.length - 1, Math.round(g.x / BIN_PX))
+              );
+              const floorY = this._h - this._bottomBins[fb] + 1;
+              if (floorY <= nextY + 2) {
+                g.surfaceEl = null;
+                g.isSticky = true;
+                g.y = isMobile ? Math.min(floorY, this._h - 8) : floorY;
+                continue;
+              }
+            }
+            g.y = nextY;
           }
           if (g.y < -48 || g.y > this._h + 48) {
             this._santaGifts.splice(i, 1);
             continue;
           }
         } else if (floorOn && this._bottomBins.length > 1) {
+          const fb0 = Math.max(
+            0,
+            Math.min(this._bottomBins.length - 1, Math.round(g.x / BIN_PX))
+          );
+          const slope = sampleFloorSlope(this._bottomBins, fb0, BIN_PX);
+          if (Math.abs(slope) > 0.045 || Math.abs(g.vx) > 0.05) {
+            g.vx = Math.max(
+              -4.6,
+              Math.min(4.6, (g.vx + slope * 0.36 + this._windCurrent * 8e-3) * 0.925)
+            );
+            if (Math.abs(g.vx) < 0.035 && Math.abs(slope) <= 0.045) {
+              g.vx = 0;
+            }
+            g.x += g.vx;
+            if (g.x < sideMargin) {
+              g.x = sideMargin;
+              g.vx = Math.abs(g.vx) * 0.35;
+            } else if (g.x > this._w - sideMargin) {
+              g.x = this._w - sideMargin;
+              g.vx = -Math.abs(g.vx) * 0.35;
+            }
+            g.rot += g.vx / Math.max(6, g.size * 0.52);
+            if (Math.abs(g.vx) > 0.65 && Math.random() < 0.16 && this._chunks.length < MAX_CHUNKS) {
+              this._chunks.push({
+                x: g.x - Math.sign(g.vx) * g.size * 0.35,
+                y: g.y - 2,
+                r: 1.1 + Math.random() * 1.1,
+                vx: -g.vx * 0.25 + (-0.3 + Math.random() * 0.6),
+                vy: -0.7 - Math.random() * 0.6,
+                alpha: 0.72,
+                originEl: null
+              });
+            }
+          } else {
+            const targetRot = Math.round(g.rot / halfPi) * halfPi + Math.atan(slope);
+            g.rot += (targetRot - g.rot) * 0.16;
+          }
           const fb = Math.max(
             0,
             Math.min(this._bottomBins.length - 1, Math.round(g.x / BIN_PX))
           );
           const rawFloorY = this._h - this._bottomBins[fb] + 1;
-          g.y = isMobile ? Math.min(rawFloorY, this._h - 8) : rawFloorY;
+          const targetY = isMobile ? Math.min(rawFloorY, this._h - 8) : rawFloorY;
+          if (targetY - g.y > 10) {
+            g.landed = false;
+            g.vy = 0.35;
+            g.vrot = g.vx / Math.max(7, g.size * 0.55);
+          } else {
+            g.y = targetY;
+          }
         }
         continue;
       }
@@ -7250,7 +7585,6 @@ var SnowDriftElement = class extends BaseElement {
       g.x += g.vx;
       g.y += g.vy;
       g.rot += g.vrot;
-      const sideMargin = isMobile ? 20 : 14;
       if (g.x < sideMargin) {
         g.x = sideMargin;
         g.vx = Math.abs(g.vx) * 0.45;
@@ -7270,6 +7604,7 @@ var SnowDriftElement = class extends BaseElement {
         const rawGroundY = floorOn ? this._h - this._bottomBins[gBin] : this._h + 999;
         const groundY = floorOn && isMobile ? Math.min(rawGroundY, this._h - 8) : rawGroundY;
         let hitSurf = null;
+        let hitSlope = 0;
         for (let s = 0; s < this._visibleSurfaces.length; s++) {
           const surf = this._visibleSurfaces[s];
           if (surf.shape === "text") continue;
@@ -7285,30 +7620,52 @@ var SnowDriftElement = class extends BaseElement {
           if (this._isPointNearSnowControl(g.x, topY)) continue;
           if (g.y >= topY - 2 && g.y <= baseY + 8) {
             hitSurf = surf;
+            hitSlope = sampleSurfaceSlope(surf, bIdx, BIN_PX);
             g.y = topY + 1;
             depositOnSurface(surf, localBin, 2.2, 0.9, BIN_PX);
             break;
           }
         }
         if (hitSurf) {
+          if (g.vy > 1.65 && (g.bounces || 0) < 1) {
+            g.bounces = (g.bounces || 0) + 1;
+            g.vy = -g.vy * 0.26;
+            g.vx = g.vx * 0.55 + hitSlope * 1.45;
+            g.vrot = g.vx / Math.max(6, g.size * 0.55);
+            this._emitLandingPuff(g.x, g.y);
+            continue;
+          }
           g.landed = true;
           g.surfaceEl = hitSurf.el || null;
           g.isSticky = Boolean(hitSurf.isSticky);
           g.localXOffset = g.x - hitSurf.left;
-          g.vx = 0;
+          g.vx = g.vx * 0.52 + hitSlope * 0.95;
           g.vy = 0;
           g.vrot = 0;
-          g.rot = Math.max(-0.14, Math.min(0.14, g.rot * 0.25));
-          this._stats.giftsDropped++;
-          this._emitLandingPuff(g.x, g.y);
-          this.dispatchEvent(
-            new CustomEvent("snow-drift:gift", {
-              bubbles: true,
-              composed: true,
-              detail: { action: "landed", element: hitSurf.el || null, x: g.x, y: g.y }
-            })
-          );
+          if (!g.countedLanded) {
+            g.countedLanded = true;
+            this._stats.giftsDropped++;
+            this._emitLandingPuff(g.x, g.y);
+            this.dispatchEvent(
+              new CustomEvent("snow-drift:gift", {
+                bubbles: true,
+                composed: true,
+                detail: { action: "landed", element: hitSurf.el || null, x: g.x, y: g.y }
+              })
+            );
+          }
         } else if (floorOn && g.y >= groundY - 1) {
+          const floorSlope = sampleFloorSlope(this._bottomBins, gBin, BIN_PX);
+          if (g.vy > 1.65 && (g.bounces || 0) < 1) {
+            g.bounces = (g.bounces || 0) + 1;
+            g.y = groundY - 1;
+            g.vy = -g.vy * 0.28;
+            g.vx = g.vx * 0.55 + floorSlope * 1.55;
+            g.vrot = g.vx / Math.max(6, g.size * 0.55);
+            depositBottom(this._bottomBins, g.x / BIN_PX, 2, maxBottomH, 0.7);
+            this._emitLandingPuff(g.x, groundY);
+            continue;
+          }
           if (this._isPointNearSnowControl(g.x, groundY)) {
             g.x = g.x > this._w * 0.5 ? Math.max(28, g.x - 92) : Math.min(this._w - 28, g.x + 92);
           }
@@ -7316,21 +7673,245 @@ var SnowDriftElement = class extends BaseElement {
           g.surfaceEl = null;
           g.isSticky = true;
           g.y = groundY + 1;
-          g.vx = 0;
+          g.vx = g.vx * 0.55 + floorSlope * 1.05;
           g.vy = 0;
           g.vrot = 0;
-          g.rot = Math.max(-0.14, Math.min(0.14, g.rot * 0.25));
           depositBottom(this._bottomBins, g.x / BIN_PX, 2.4, maxBottomH, 0.9);
-          this._stats.giftsDropped++;
-          this._emitLandingPuff(g.x, g.y);
-          this.dispatchEvent(
-            new CustomEvent("snow-drift:gift", {
-              bubbles: true,
-              composed: true,
-              detail: { action: "landed", element: null, x: g.x, y: g.y }
-            })
-          );
+          if (!g.countedLanded) {
+            g.countedLanded = true;
+            this._stats.giftsDropped++;
+            this._emitLandingPuff(g.x, g.y);
+            this.dispatchEvent(
+              new CustomEvent("snow-drift:gift", {
+                bubbles: true,
+                composed: true,
+                detail: { action: "landed", element: null, x: g.x, y: g.y }
+              })
+            );
+          }
         }
+      }
+    }
+    const nGifts = this._santaGifts.length;
+    for (let a = 0; a < nGifts; a++) {
+      const ga = this._santaGifts[a];
+      if (!ga.landed || ga.surfaceEl) continue;
+      for (let b = a + 1; b < nGifts; b++) {
+        const gb = this._santaGifts[b];
+        if (!gb.landed || gb.surfaceEl) continue;
+        if (Math.abs(ga.y - gb.y) > 18) continue;
+        const minSep = (ga.size + gb.size) * 0.46;
+        const dx = gb.x - ga.x;
+        if (Math.abs(dx) < minSep) {
+          const push = (dx >= 0 ? 1 : -1) * (minSep - Math.abs(dx)) * 0.045;
+          ga.vx -= push;
+          gb.vx += push;
+        }
+      }
+    }
+  }
+  _stepRudolphDefrost(sf) {
+    if (!sf || sf.done || !sf.defrost || sf.defrost === "off") return;
+    const nose = getRudolphNoseCoords(sf);
+    if (!nose) return;
+    const prevX = sf.prevNoseX !== null && sf.prevNoseX !== void 0 ? sf.prevNoseX : nose.x;
+    const prevY = sf.prevNoseY !== null && sf.prevNoseY !== void 0 ? sf.prevNoseY : nose.y;
+    sf.prevNoseX = nose.x;
+    sf.prevNoseY = nose.y;
+    if (nose.x < -60 || nose.x > this._w + 60) {
+      sf.meltingNow = Math.max(0, (sf.meltingNow || 0) - 0.12);
+      return;
+    }
+    const mode = sf.defrost;
+    const boreR = 34 * (sf.scale || 1);
+    const meltR = 46 * (sf.scale || 1);
+    let didMelt = false;
+    const emitNoseSteam = (sx, sy, count = 1) => {
+      for (let k = 0; k < count && this._thawSteam.length < 95; k++) {
+        this._thawSteam.push({
+          x: sx + (-8 + Math.random() * 16),
+          y: sy + (-6 + Math.random() * 12),
+          vx: -sf.dir * (0.25 + Math.random() * 0.55) + this._windCurrent * 0.08,
+          vy: -0.6 - Math.random() * 0.75,
+          r: 4.5 + Math.random() * 6,
+          alpha: 0.34
+        });
+      }
+      if (Math.random() < 0.25 && this._chunks.length < MAX_CHUNKS) {
+        this._chunks.push({
+          x: sx + (-6 + Math.random() * 12),
+          y: sy + 6,
+          r: 1.3 + Math.random() * 1.1,
+          vx: -sf.dir * (0.3 + Math.random() * 0.5),
+          vy: 0.9 + Math.random() * 1.2,
+          alpha: 0.78,
+          originEl: null,
+          tunnel: mode === "tunnel",
+          floorLimitY: sy + boreR + 8
+        });
+      }
+    };
+    if (this._frostEnabled && nose.x >= 0 && nose.x <= this._w) {
+      this._frost.wipeAt(nose.x, nose.y, this._w, this._h);
+    }
+    if (this._iciclesEnabled) {
+      shatterIciclesNear(this._visibleSurfaces, nose.x, nose.y, meltR, this._iceShards);
+    }
+    const segMinX = Math.min(prevX, nose.x) - meltR;
+    const segMaxX = Math.max(prevX, nose.x) + meltR;
+    for (let s = 0; s < this._visibleSurfaces.length; s++) {
+      const surf = this._visibleSurfaces[s];
+      if (surf.right < segMinX || surf.left > segMaxX) continue;
+      if (Math.abs(surf.top - nose.y) > meltR + 28) continue;
+      const bStart = Math.max(surf.minBin, Math.floor((segMinX - surf.left) / BIN_PX));
+      const bEnd = Math.min(surf.maxBin, Math.ceil((segMaxX - surf.left) / BIN_PX));
+      for (let b = bStart; b <= bEnd; b++) {
+        if (surf.bins[b] <= 0.3) continue;
+        const bx = surf.left + b * BIN_PX;
+        const by = baseSurfaceY(surf, b, BIN_PX) - surf.bins[b];
+        const dist = Math.hypot(bx - nose.x, by - nose.y);
+        if (dist < meltR) {
+          const cut = (1 - dist / meltR) * 4.2;
+          surf.bins[b] = Math.max(0, surf.bins[b] - cut);
+          didMelt = true;
+        }
+      }
+    }
+    if (this._floorEnabled && this._bottomBins.length > 2) {
+      const len = this._bottomBins.length;
+      if (mode === "plow") {
+        const bStart = Math.max(0, Math.floor((Math.min(prevX, nose.x) - meltR) / BIN_PX));
+        const bEnd = Math.min(len - 1, Math.ceil((Math.max(prevX, nose.x) + meltR) / BIN_PX));
+        for (let b = bStart; b <= bEnd; b++) {
+          const bx = b * BIN_PX;
+          const dx = Math.max(0, Math.min(Math.abs(bx - nose.x), Math.abs(bx - prevX)));
+          const effDx = bx >= Math.min(prevX, nose.x) && bx <= Math.max(prevX, nose.x) ? 0 : dx;
+          if (effDx >= meltR) continue;
+          const plowBottomY = nose.y + Math.sqrt(Math.max(0, meltR * meltR - effDx * effDx)) * 0.9;
+          const targetH = Math.max(0, this._h - plowBottomY);
+          const curH = this._bottomBins[b];
+          if (curH > targetH + 0.4) {
+            const excess = curH - targetH;
+            const cut = Math.min(excess, Math.max(22, excess * 0.65));
+            this._bottomBins[b] = curH - cut;
+            didMelt = true;
+            if (excess > 24 && Math.random() < 0.08 && this._chunks.length < MAX_CHUNKS) {
+              this._chunks.push({
+                x: bx,
+                y: this._h - curH + Math.random() * Math.min(excess, 48),
+                r: 1.8 + Math.random() * 2.2,
+                vx: -sf.dir * (0.4 + Math.random() * 1.1) + this._windCurrent * 0.12,
+                vy: 0.6 + Math.random() * 1.4,
+                alpha: 0.84,
+                originEl: null
+              });
+            }
+          }
+        }
+        if (didMelt) {
+          emitNoseSteam(nose.x, nose.y, 2);
+        }
+      } else if (mode === "tunnel") {
+        const spanDist = Math.hypot(nose.x - prevX, nose.y - prevY);
+        const steps = Math.max(1, Math.min(18, Math.ceil(spanDist / 12)));
+        for (let st = 1; st <= steps; st++) {
+          const t = st / steps;
+          const px = prevX + (nose.x - prevX) * t;
+          const py = prevY + (nose.y - prevY) * t;
+          if (px < -10 || px > this._w + 10) continue;
+          const bIdx = Math.max(0, Math.min(len - 1, Math.round(px / BIN_PX)));
+          const snowTopY = this._h - this._bottomBins[bIdx];
+          if (snowTopY < py - boreR * 0.52) {
+            const last = this._rudolphTunnels[this._rudolphTunnels.length - 1];
+            if (!last || Math.hypot(px - last.x, py - last.y) >= 10) {
+              if (this._rudolphTunnels.length >= 180) this._rudolphTunnels.shift();
+              this._rudolphTunnels.push({
+                x: px,
+                y: py + 4 * (sf.scale || 1),
+                r: boreR,
+                maxR: boreR,
+                dir: sf.dir,
+                collapsing: false,
+                settleLeft: boreR * 1.15,
+                glow: 1
+              });
+            }
+            didMelt = true;
+          } else if (snowTopY < py + boreR * 0.85) {
+            const halfW = Math.ceil(boreR / BIN_PX);
+            for (let k = -halfW; k <= halfW; k++) {
+              const idx = bIdx + k;
+              if (idx < 0 || idx >= len) continue;
+              const dx = k * BIN_PX;
+              const cutBottomY = py + Math.sqrt(Math.max(0, boreR * boreR - dx * dx)) * 0.85;
+              const targetH = Math.max(0, this._h - cutBottomY);
+              if (this._bottomBins[idx] > targetH) {
+                this._bottomBins[idx] = Math.max(targetH, this._bottomBins[idx] - 14);
+                didMelt = true;
+              }
+            }
+          }
+        }
+        if (didMelt) {
+          emitNoseSteam(nose.x, nose.y, 2);
+        }
+      }
+    }
+    sf.meltingNow = didMelt ? Math.min(1, (sf.meltingNow || 0) + 0.25) : Math.max(0, (sf.meltingNow || 0) - 0.08);
+  }
+  _stepRudolphTunnels(sf) {
+    if (this._rudolphTunnels.length === 0) return;
+    const tailX = sf && !sf.done ? getSleighTailX(sf) : null;
+    const len = this._bottomBins.length;
+    for (let i = this._rudolphTunnels.length - 1; i >= 0; i--) {
+      const seg = this._rudolphTunnels[i];
+      if (seg.glow > 0) seg.glow = Math.max(0, seg.glow - 0.032);
+      if (!seg.collapsing) {
+        if (tailX === null || seg.dir === 1 && tailX > seg.x + seg.maxR * 0.35 || seg.dir === -1 && tailX < seg.x - seg.maxR * 0.35) {
+          seg.collapsing = true;
+        }
+      }
+      if (len > 1) {
+        const midB = Math.max(0, Math.min(len - 1, Math.round(seg.x / BIN_PX)));
+        const curSnowTopY = this._h - this._bottomBins[midB];
+        if (curSnowTopY >= seg.y + seg.r * 0.55) {
+          this._rudolphTunnels.splice(i, 1);
+          continue;
+        }
+        if (seg.collapsing) {
+          const shrink = 0.34 + (1 - seg.r / Math.max(1, seg.maxR)) * 0.24;
+          seg.r -= shrink;
+          seg.y += shrink * 0.48;
+          if (seg.r > 5 && Math.random() < 0.36 && this._chunks.length < MAX_CHUNKS) {
+            this._chunks.push({
+              x: seg.x + (-0.65 + Math.random() * 1.3) * seg.maxR,
+              y: seg.y - seg.r + 1,
+              r: 1.6 + Math.random() * 2.1,
+              vx: this._windCurrent * 0.08 + (-0.35 + Math.random() * 0.7),
+              vy: 0.65 + Math.random() * 1.45,
+              alpha: 0.88,
+              originEl: null,
+              tunnel: true,
+              floorLimitY: seg.y + seg.r + 2
+            });
+          }
+          if (seg.settleLeft > 0) {
+            const drop = Math.min(seg.settleLeft, shrink * 1.12);
+            seg.settleLeft -= drop;
+            const spanBins = Math.max(2, Math.round(seg.maxR / BIN_PX));
+            for (let k = -spanBins; k <= spanBins; k++) {
+              const idx = midB + k;
+              if (idx < 0 || idx >= len) continue;
+              const weight = Math.cos(k / (spanBins + 1) * Math.PI * 0.5);
+              this._bottomBins[idx] = Math.max(0, this._bottomBins[idx] - drop * weight * 0.38);
+            }
+          }
+          if (seg.r <= 1.5) {
+            this._rudolphTunnels.splice(i, 1);
+          }
+        }
+      } else {
+        this._rudolphTunnels.splice(i, 1);
       }
     }
   }
@@ -7428,7 +8009,12 @@ var SnowDriftElement = class extends BaseElement {
       });
     }
     if (!this._santaFlight && this._santaMode !== "off" && this._frameCounter >= this._nextSantaFrame) {
-      this.flySanta();
+      const openSkyH = this._h - this._maxFloorSnowHeight();
+      if (this._santaDefrost === "off" && openSkyH < 96) {
+        this._nextSantaFrame = this._frameCounter + 120;
+      } else {
+        this.flySanta();
+      }
     }
     if (this._santaFlight) {
       const sf = this._santaFlight;
@@ -7444,6 +8030,9 @@ var SnowDriftElement = class extends BaseElement {
         this._santaFlight = null;
         this._scheduleNextSanta(false);
       } else {
+        if (sf.defrost && sf.defrost !== "off") {
+          this._stepRudolphDefrost(sf);
+        }
         if (chimneysOn && this._chimneys.chimneys.length > 0 && normalizeGiftMode(this.getAttribute("santa-gifts") ?? "normal") !== "off") {
           if (!sf._chimneyDrops) sf._chimneyDrops = /* @__PURE__ */ new Set();
           const sackX = sf.x - sf.dir * 22 * sf.scale;
@@ -7478,6 +8067,9 @@ var SnowDriftElement = class extends BaseElement {
         }
       }
     }
+    if (this._rudolphTunnels.length > 0) {
+      this._stepRudolphTunnels(this._santaFlight);
+    }
     if (this._santaDust.length > 0) {
       stepSantaDust(this._santaDust, this._windCurrent);
     }
@@ -7497,7 +8089,8 @@ var SnowDriftElement = class extends BaseElement {
       (normX) => {
         this._stats.birdsSpooked++;
         this._audio.playBirdChirp(normX * 2 - 1);
-      }
+      },
+      this._floorEnabled ? this._bottomBins : null
     );
     if (chimneysOn || this._chimneys.smoke.length > 0) {
       this._chimneys.step(chimneysOn, this._windCurrent, this._frameCounter);
@@ -7534,7 +8127,8 @@ var SnowDriftElement = class extends BaseElement {
               (normX) => {
                 this._stats.birdsSpooked++;
                 this._audio.playBirdChirp(normX * 2 - 1);
-              }
+              },
+              this._floorEnabled ? this._bottomBins : null
             );
           }
         }
@@ -7609,11 +8203,14 @@ var SnowDriftElement = class extends BaseElement {
     if (this._lightsEnabled && (this._domLights.length > 0 || sfActive)) {
       drawVolumetricLights(ctx, this._domLights, sfActive, isDark);
     }
-    if (this._santaDust.length > 0) {
-      drawSantaDust(ctx, this._santaDust, isDark);
-    }
-    if (sfActive) {
-      drawSantaFlight(ctx, sfActive, isDark);
+    const santaOverFloor = Boolean(sfActive && sfActive.drawOverFloor);
+    if (!santaOverFloor) {
+      if (this._santaDust.length > 0) {
+        drawSantaDust(ctx, this._santaDust, isDark);
+      }
+      if (sfActive) {
+        drawSantaFlight(ctx, sfActive, isDark);
+      }
     }
     for (let i = 0; i < this._flakes.length; i++) {
       const f = this._flakes[i];
@@ -7725,13 +8322,22 @@ var SnowDriftElement = class extends BaseElement {
         ctx.fill();
       }
     }
+    const tunnelChunks = [];
     for (let k = this._chunks.length - 1; k >= 0; k--) {
       const ch = this._chunks[k];
-      ch.vy = Math.min(5.6, ch.vy + 0.095);
+      ch.vy = Math.min(5.6, ch.vy + (ch.tunnel ? 0.115 : 0.095));
       ch.vx = ch.vx * 0.992 + this._windCurrent * 0.012;
       ch.x += ch.vx;
       ch.y += ch.vy;
-      ch.alpha -= 3e-3;
+      ch.alpha -= ch.tunnel ? 0.012 : 3e-3;
+      if (ch.tunnel) {
+        if (ch.alpha <= 0.06 || ch.y >= (ch.floorLimitY || this._h) || ch.x < 0 || ch.x > this._w) {
+          this._chunks.splice(k, 1);
+        } else {
+          tunnelChunks.push(ch);
+        }
+        continue;
+      }
       if (ch.alpha <= 0.06 || ch.x < 0 || ch.x > this._w || ch.y > this._h + 24) {
         this._chunks.splice(k, 1);
         continue;
@@ -7789,13 +8395,13 @@ var SnowDriftElement = class extends BaseElement {
         this._drawSurfaceDrift(vs, isDark, palette);
       }
     }
-    if (iciclesOn || this._iceShards.length > 0 || this._iceDrips.length > 0 || this._thawSteam.length > 0) {
+    if (iciclesOn || this._iceShards.length > 0 || this._iceDrips.length > 0) {
       drawIceAndSteam(
         ctx,
         nonStickySurfaces,
         this._iceShards,
         this._iceDrips,
-        this._thawSteam,
+        [],
         iciclesOn,
         isDark
       );
@@ -7820,6 +8426,26 @@ var SnowDriftElement = class extends BaseElement {
       drawIceAndSteam(ctx, stickySurfaces, [], [], [], iciclesOn, isDark);
     }
     this._drawBottomDrift(maxBottomH, isDark, palette);
+    if (tunnelChunks.length > 0) {
+      for (let tc = 0; tc < tunnelChunks.length; tc++) {
+        const ch = tunnelChunks[tc];
+        ctx.beginPath();
+        ctx.arc(ch.x, ch.y, ch.r, 0, Math.PI * 2);
+        ctx.fillStyle = isDark ? `rgba(238, 246, 255, ${ch.alpha.toFixed(2)})` : `rgba(128, 166, 204, ${ch.alpha.toFixed(2)})`;
+        ctx.fill();
+      }
+    }
+    if (santaOverFloor) {
+      if (this._santaDust.length > 0) {
+        drawSantaDust(ctx, this._santaDust, isDark);
+      }
+      if (sfActive) {
+        drawSantaFlight(ctx, sfActive, isDark);
+      }
+    }
+    if (this._thawSteam.length > 0) {
+      drawIceAndSteam(ctx, [], [], [], this._thawSteam, false, isDark);
+    }
     if (this._santaGifts.length > 0) {
       const fgOrStickyGifts = this._santaGifts.filter((g) => !g.landed || g.isSticky);
       if (fgOrStickyGifts.length > 0) {

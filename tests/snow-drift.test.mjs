@@ -16,6 +16,8 @@ import {
   classifySurfaceShape,
   ensureBinsArray,
   baseSurfaceY,
+  sampleFloorSlope,
+  sampleSurfaceSlope,
   slopeFactor,
   relaxRange,
   MAX_NEIGHBOR_SLOPE,
@@ -30,6 +32,9 @@ import {
 import {
   parseSantaSpeed,
   parseSantaInterval,
+  normalizeSantaDefrost,
+  getRudolphNoseCoords,
+  getSleighTailX,
   createSantaFlight,
   rescheduleFlightGifts,
   stepSantaFlight,
@@ -547,16 +552,17 @@ test("v2.1.0 Multi-language i18n (EN/PL/DE + registerLocale) & mid-flight gift r
   assert.equal(flight.dropXs.length, 0);
 });
 
-test("Dist artifacts exist and minified v2.1.0 bundle stays under 50 KB gzip budget", async () => {
+test("Dist artifacts exist and minified bundle stays under 58 KB gzip budget", async () => {
   const esmMod = await import("../dist/snow-drift.js");
   assert.ok(
     esmMod.SnowDriftElement.observedAttributes.includes("icicles") &&
       esmMod.SnowDriftElement.observedAttributes.includes("xray") &&
       esmMod.SnowDriftElement.observedAttributes.includes("snowballs") &&
       esmMod.SnowDriftElement.observedAttributes.includes("lang") &&
+      esmMod.SnowDriftElement.observedAttributes.includes("santa-defrost") &&
       esmMod.SnowDriftElement.observedAttributes.includes("telemetry-endpoint") &&
       esmMod.SnowDriftElement.observedAttributes.includes("telemetry-gtag"),
-    "v2.1.0 attributes are registered on SnowDriftElement"
+    "All attributes including santa-defrost are registered on SnowDriftElement"
   );
   assert.equal(typeof esmMod.SnowDriftElement.registerLocale, "function");
 
@@ -574,8 +580,8 @@ test("Dist artifacts exist and minified v2.1.0 bundle stays under 50 KB gzip bud
   const minBytes = readFileSync(resolve(root, "dist/snow-drift.min.js"));
   const gzBytes = gzipSync(minBytes, { level: 9 });
   assert.ok(
-    gzBytes.length < 52 * 1024,
-    `Expected gzipped bundle < 52 KB, got ${gzBytes.length} bytes`
+    gzBytes.length < 58 * 1024,
+    `Expected gzipped bundle < 58 KB, got ${gzBytes.length} bytes`
   );
 });
 
@@ -857,4 +863,101 @@ test("Cloudflare Winter Almanac worker validates CORS, body limits, JSON object 
     if (origCaches === undefined) delete globalThis.caches;
     else globalThis.caches = origCaches;
   }
+});
+
+test("Gift slope physics, buried-snow bird avoidance, and Rudolph defrost modes (plow & mole tunnel)", () => {
+  // 1. Floor & surface slope sampling (positive slope = slopes downward to the right)
+  const floorBins = new Float32Array(20);
+  for (let i = 0; i < 20; i++) floorBins[i] = 60 - i * 2;
+  const rightSlope = sampleFloorSlope(floorBins, 10, BIN_PX);
+  assert.ok(rightSlope > 0.35, `Expected positive right-downward slope, got ${rightSlope}`);
+
+  const circleSurf = {
+    shape: "circle",
+    top: 100,
+    radius: 50,
+    minBin: 0,
+    maxBin: 20,
+    bins: new Float32Array(21),
+  };
+  assert.ok(sampleSurfaceSlope(circleSurf, 4, BIN_PX) < -0.1, "Left flank of circle slopes left");
+  assert.ok(sampleSurfaceSlope(circleSurf, 16, BIN_PX) > 0.1, "Right flank of circle slopes right");
+
+  // 2. Rudolph defrost normalization & nose/tail geometry
+  assert.equal(normalizeSantaDefrost(null), "off");
+  assert.equal(normalizeSantaDefrost("plow"), "plow");
+  assert.equal(normalizeSantaDefrost("heat"), "plow");
+  assert.equal(normalizeSantaDefrost("tunnel"), "tunnel");
+  assert.equal(normalizeSantaDefrost("kret"), "tunnel");
+  assert.equal(normalizeSantaDefrost("constructor"), "off");
+
+  const skyFlight = createSantaFlight(
+    1280,
+    720,
+    { direction: "right", defrost: "off", maxFloorSnow: 500, reindeer: 4, elves: 3 },
+    () => 0.5
+  );
+  assert.ok(skyFlight.baseY <= 720 - 500 - 40, `Expected off-defrost flight above snow, got y=${skyFlight.baseY}`);
+  assert.equal(skyFlight.drawOverFloor, false);
+
+  const tunnelFlight = createSantaFlight(
+    1280,
+    720,
+    { direction: "right", defrost: "tunnel", maxFloorSnow: 600, reindeer: 4, elves: 3 },
+    () => 0.5
+  );
+  assert.ok(tunnelFlight.baseY > 720 - 600 + 30, `Expected tunnel flight inside snowbank, got y=${tunnelFlight.baseY}`);
+  assert.equal(tunnelFlight.drawOverFloor, true);
+
+  const nose = getRudolphNoseCoords(tunnelFlight);
+  const tailX = getSleighTailX(tunnelFlight);
+  assert.ok(nose && nose.x > tunnelFlight.x, "Rightbound Rudolph nose leads sleigh");
+  assert.ok(tailX < tunnelFlight.x - 80, "Towed toboggan tail trails sleigh");
+
+  // 3. WinterBirdFlock refuses buried cards and evacuates when snow overtakes perched bird
+  const flock = new WinterBirdFlock();
+  const buriedBins = new Float32Array(260).fill(680); // 680px of snow on 720px viewport
+  const card = {
+    el: { id: "buried-card" },
+    shape: "flat",
+    left: 200,
+    right: 500,
+    width: 300,
+    top: 320,
+    minBin: 0,
+    maxBin: 60,
+    bins: new Float32Array(61),
+  };
+  flock.nextSpawnTimer = 1;
+  flock.step(true, [card], 1280, 720, -999, -999, null, [], null, buriedBins);
+  assert.equal(flock.birds.length, 0, "No birds spawn when all cards are buried under snow");
+
+  // Perched bird flees upward when rising snow reaches its card
+  flock.birds.push({
+    species: "bullfinch",
+    state: "perched",
+    x: 350,
+    y: 320,
+    vx: 0,
+    vy: 0,
+    dir: 1,
+    wingPhase: 0,
+    surfaceEl: card.el,
+    localX: 150,
+    perchTimer: 400,
+    hopVy: 0,
+    hopOffset: 0,
+    headTilt: 0,
+    spooks: 0,
+    jukeSign: 1,
+  });
+  flock.step(true, [card], 1280, 720, -999, -999, null, [], null, buriedBins);
+  assert.equal(flock.birds[0].state, "leaving", "Perched bird evacuates buried card");
+  assert.ok(flock.birds[0].vy < 0, "Evacuating bird climbs upward");
+
+  // 4. i18n labels for Rudolph defrost in EN/PL/DE
+  assert.equal(formatChipLabel("en", "santa-defrost", getLocaleDict("en").defrostVals.tunnel), "Rudolph: mole tunnel");
+  assert.equal(formatChipLabel("pl", "santa-defrost", getLocaleDict("pl").defrostVals.plow), "Rudolf: pług 🔥");
+  assert.equal(formatChipLabel("pl", "santa-defrost", getLocaleDict("pl").defrostVals.tunnel), "Rudolf: tunel (kret)");
+  assert.equal(formatChipLabel("de", "santa-defrost", getLocaleDict("de").defrostVals.plow), "Rudolph: Pflug 🔥");
 });

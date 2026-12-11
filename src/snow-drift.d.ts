@@ -1,6 +1,7 @@
 export type SnowDriftMode = "normal" | "blizzard" | "light" | "off";
 export type SnowDriftFlakeStyle = "mixed" | "crystals" | "soft" | "dots";
 export type SnowDriftGiftMode = "normal" | "rare" | "rain" | "off";
+export type SnowDriftSantaDefrostMode = "off" | "plow" | "tunnel";
 export type SnowDriftThawMode = "off" | "cursor" | "ambient";
 export type SnowDriftRendererMode = "2d" | "webgl";
 export type SnowDriftPreset = "cozy" | "wonderland" | "arctic" | "minimal";
@@ -38,6 +39,7 @@ export interface SnowDriftSantaOptions {
   speed?: number | SnowDriftSantaSpeedPreset;
   scale?: number;
   gifts?: SnowDriftGiftMode;
+  defrost?: SnowDriftSantaDefrostMode;
   direction?: "left" | "right";
   message?: string;
   altitude?: number;

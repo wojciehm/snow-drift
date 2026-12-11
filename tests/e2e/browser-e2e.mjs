@@ -809,6 +809,167 @@ try {
     assert.equal(rmState.active, false);
     await rmPage.close();
   });
+
+  await check(
+    "E2E-10",
+    "Rudolph defrost radial chip (plow & mole tunnel) melts/burrows buried snow & collapses behind Santa",
+    async () => {
+      const page = trackErrors(await ctx.newPage());
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.goto(`http://127.0.0.1:${port}/__fixture/rudolph-defrost`);
+      await page.evaluate(() => {
+        localStorage.clear();
+        document.documentElement.lang = "pl";
+        document.body.innerHTML = `<snow-drift mode="blizzard" controls="radial" lang="pl" bury="always" max-floor-height="100vh" santa="on" santa-gifts="normal" birds></snow-drift>`;
+        const s = document.createElement("script");
+        s.src = "/dist/snow-drift.min.js";
+        document.body.appendChild(s);
+      });
+      await page.waitForFunction(() => customElements.get("snow-drift"));
+      await page.waitForTimeout(100);
+
+      // 1. Open radial menu -> Santa sector -> cycle Rudolph defrost chip (off -> plow -> tunnel -> off)
+      await page.evaluate(() => document.querySelector("snow-drift").openMenu());
+      await page.waitForTimeout(80);
+      await page.evaluate(() => {
+        const sr = document.querySelector("snow-drift").shadowRoot;
+        sr.querySelector('[data-sector="santa"]').dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await page.waitForTimeout(60);
+
+      const readChip = () =>
+        page.evaluate(() => {
+          const el = document.querySelector("snow-drift");
+          const btn = el.shadowRoot.querySelector('[data-chip="santa-defrost"]');
+          return {
+            attr: el.getAttribute("santa-defrost"),
+            text: btn ? btn.textContent : null,
+            pressed: btn ? btn.getAttribute("aria-pressed") : null,
+            flying: el.santaFlying,
+          };
+        });
+
+      const clickDefrost = () =>
+        page.evaluate(() => {
+          const btn = document
+            .querySelector("snow-drift")
+            .shadowRoot.querySelector('[data-chip="santa-defrost"]');
+          btn.click();
+        });
+
+      const s0 = await readChip();
+      assert.equal(s0.text, "Rudolf: wył.");
+      assert.equal(s0.pressed, "false");
+
+      await clickDefrost();
+      const s1 = await readChip();
+      assert.equal(s1.attr, "plow");
+      assert.equal(s1.text, "Rudolf: pług 🔥");
+      assert.equal(s1.pressed, "true");
+      assert.equal(s1.flying, true, "Enabling Rudolph plow launches Santa automatically");
+
+      await clickDefrost();
+      const s2 = await readChip();
+      assert.equal(s2.attr, "tunnel");
+      assert.equal(s2.text, "Rudolf: tunel (kret)");
+      assert.equal(s2.pressed, "true");
+
+      await clickDefrost();
+      const s3 = await readChip();
+      assert.equal(s3.attr, "off");
+      assert.equal(s3.text, "Rudolf: wył.");
+      assert.equal(s3.pressed, "false");
+
+      await page.evaluate(() => document.querySelector("snow-drift").closeMenu());
+
+      // 2. Bury viewport completely (660px snowbank via persist snapshot) and verify mole tunnel
+      //    cuts a clear bore with snow overhead, then collapses back shut behind Santa!
+      const mountBuried = async (defrostMode) => {
+        await page.evaluate((mode) => {
+          const bins = new Array(257).fill(660);
+          sessionStorage.setItem(
+            "snow-drift-persist-v2",
+            JSON.stringify({ ts: Date.now(), w: 1280, mode: "blizzard", bins, flakes: [] })
+          );
+          document.body.innerHTML = `<snow-drift mode="blizzard" bury="always" max-floor-height="100vh" persist santa="off" santa-defrost="${mode}"></snow-drift>`;
+        }, defrostMode);
+        await page.waitForTimeout(100);
+      };
+
+      await mountBuried("tunnel");
+      const tunnelCheck = await page.evaluate(async () => {
+        const el = document.querySelector("snow-drift");
+        const canvas = el.shadowRoot.querySelector('canvas[part="canvas"]');
+        const ctx2d = canvas.getContext("2d");
+        const dpr = canvas.width / 1280;
+        const alphaAt = (x, y) =>
+          ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data[3];
+
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const beforeMidAlpha = alphaAt(520, 364);
+
+        el.flySanta({
+          wake: true,
+          defrost: "tunnel",
+          direction: "right",
+          altitude: 360,
+          speed: 8,
+          reindeer: 3,
+          elves: 1,
+        });
+
+        let sawClearTunnel = false;
+        let sawOverheadSnow = false;
+        let sawCollapsedAfter = false;
+        for (let f = 0; f < 170; f++) {
+          await new Promise((r) => requestAnimationFrame(r));
+          const midA = alphaAt(520, 364);
+          const topA = alphaAt(520, 140);
+          if (!sawClearTunnel && midA < 80 && topA > 180) {
+            sawClearTunnel = true;
+            sawOverheadSnow = true;
+          } else if (sawClearTunnel && midA > 180) {
+            sawCollapsedAfter = true;
+            break;
+          }
+        }
+        return { beforeMidAlpha, sawClearTunnel, sawOverheadSnow, sawCollapsedAfter };
+      });
+      assert.ok(tunnelCheck.beforeMidAlpha > 180, `Expected buried snow before tunnel, got alpha=${tunnelCheck.beforeMidAlpha}`);
+      assert.equal(tunnelCheck.sawClearTunnel, true, "Mole tunnel cut a clear window through buried snow");
+      assert.equal(tunnelCheck.sawOverheadSnow, true, "Snow ceiling remained intact above the mole tunnel while Santa passed");
+      assert.equal(tunnelCheck.sawCollapsedAfter, true, "Mole tunnel roof collapsed shut behind Santa");
+
+      // 3. Verify Thermal Plow melts snow all the way from the top down!
+      await mountBuried("plow");
+      const plowCheck = await page.evaluate(async () => {
+        const el = document.querySelector("snow-drift");
+        el.flySanta({
+          wake: true,
+          defrost: "plow",
+          direction: "right",
+          altitude: 420,
+          speed: 10,
+          reindeer: 3,
+          elves: 1,
+        });
+        const canvas = el.shadowRoot.querySelector('canvas[part="canvas"]');
+        const ctx2d = canvas.getContext("2d");
+        const dpr = canvas.width / 1280;
+        for (let f = 0; f < 95; f++) {
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+        const clearedSkyAlpha = ctx2d.getImageData(Math.round(640 * dpr), Math.round(200 * dpr), 1, 1).data[3];
+        return { clearedSkyAlpha };
+      });
+      assert.ok(
+        plowCheck.clearedSkyAlpha < 90,
+        `Expected plow mode to melt snow above Santa's altitude, got alpha=${plowCheck.clearedSkyAlpha}`
+      );
+
+      await page.close();
+    }
+  );
 } finally {
   await browser.close();
   await new Promise((r) => server.close(r));

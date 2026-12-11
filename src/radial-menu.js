@@ -7,7 +7,7 @@
  */
 
 import { getLocaleDict, formatChipLabel } from "./i18n.js";
-import { clampSantaInt, normalizeGiftMode } from "./santa.js";
+import { clampSantaInt, normalizeGiftMode, normalizeSantaDefrost } from "./santa.js";
 
 const SECTORS = [
   { id: "snow", label: "Snow", icon: "❄" },
@@ -43,6 +43,7 @@ const PRESET_MANAGED_ATTRS = [
   "scroll-physics",
   "santa-speed",
   "santa-gifts",
+  "santa-defrost",
 ];
 
 const SPEED_STEPS = [
@@ -164,12 +165,14 @@ export const RADIAL_MENU_CSS = `
 .sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=max-cap]{min-width:102px;justify-content:center}
 .sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-speed]{min-width:138px;justify-content:center}
 .sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-gifts]{min-width:134px;justify-content:center}
+.sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-defrost]{min-width:146px;justify-content:center}
 .sd-radial-panel:not([data-compact=true]) .sd-chip[data-chip=santa-team]{min-width:130px;justify-content:center}
 .sd-radial-panel[data-compact=true] .sd-chip{min-height:25px;padding:3px 7px;font-size:10.5px}
 .sd-radial-panel[data-compact=true] .sd-chip[data-chip=flakes]{min-width:114px;justify-content:center}
 .sd-radial-panel[data-compact=true] .sd-chip[data-chip=max-cap]{min-width:88px;justify-content:center}
 .sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-speed]{min-width:118px;justify-content:center}
 .sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-gifts]{min-width:114px;justify-content:center}
+.sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-defrost]{min-width:126px;justify-content:center}
 .sd-radial-panel[data-compact=true] .sd-chip[data-chip=santa-team]{min-width:110px;justify-content:center}
 .sd-radial-overlay[data-light=true] .sd-chip{background:rgba(241,245,249,.9);border-color:rgba(100,116,139,.24)}
 .sd-chip:hover{border-color:#38bdf8}
@@ -934,6 +937,22 @@ export class RadialWheelController {
           );
           if ((next === "rain" || next === "normal") && !h.santaFlying) {
             h.dropGift({ wake: true, count: next === "rain" ? 4 : 2 });
+          }
+        }
+      );
+      const defMode = normalizeSantaDefrost(h.getAttribute("santa-defrost"));
+      add(
+        "santa-defrost",
+        formatChipLabel(lang, "santa-defrost", dict.defrostVals[defMode] || defMode),
+        defMode !== "off",
+        () => {
+          const next = this._cycleAttr(
+            "santa-defrost",
+            ["off", "plow", "tunnel"],
+            defMode
+          );
+          if (next !== "off" && !h.santaFlying) {
+            h.flySanta({ wake: true, defrost: next });
           }
         }
       );

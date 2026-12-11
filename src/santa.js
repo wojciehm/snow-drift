@@ -72,6 +72,45 @@ export function normalizeGiftMode(val) {
   return "normal";
 }
 
+export function normalizeSantaDefrost(val) {
+  if (val === null || val === undefined || val === "") return "off";
+  const clean = String(val).trim().toLowerCase();
+  if (clean === "tunnel" || clean === "mole" || clean === "kret" || clean === "burrow" || clean === "dig") {
+    return "tunnel";
+  }
+  if (clean === "plow" || clean === "melt" || clean === "heat" || clean === "thermal" || clean === "on" || clean === "true" || clean === "1") {
+    return "plow";
+  }
+  return "off";
+}
+
+export function getRudolphNoseCoords(flight) {
+  if (!flight || flight.done) return null;
+  const s = flight.scale || 1;
+  const pitch = Math.max(
+    -0.28,
+    Math.min(0.28, Math.atan2(flight.vy || 0, Math.abs(flight.vx || 1)))
+  );
+  const leadIdx = Math.max(0, (flight.reindeer || 1) - 1);
+  const rx = 54 + leadIdx * 32;
+  const ry = -2 + Math.sin((flight.gallopPhase || 0) - leadIdx * 0.85) * 3.4;
+  const lx = rx + 18.8;
+  const ly = ry - 11.5;
+  const cosP = Math.cos(pitch);
+  const sinP = Math.sin(pitch);
+  return {
+    x: flight.x + (lx * cosP - ly * sinP) * s * flight.dir,
+    y: flight.y + (lx * sinP + ly * cosP) * s,
+    r: 34 * s,
+  };
+}
+
+export function getSleighTailX(flight) {
+  if (!flight) return 0;
+  const tailLocal = (flight.elves || 0) >= 3 ? 96 : 46;
+  return flight.x - flight.dir * tailLocal * (flight.scale || 1);
+}
+
 export function clampSantaInt(val, fallback, min, max) {
   const n = parseInt(val, 10);
   if (!Number.isFinite(n)) return fallback;
@@ -96,9 +135,30 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
   const startX = dir === 1 ? -teamSpan - 40 : viewportW + teamSpan + 40;
   const endX = dir === 1 ? viewportW + teamSpan + 60 : -teamSpan - 60;
 
-  const minY = Math.max(68, viewportH * 0.11);
-  const maxY = Math.max(minY + 40, Math.min(viewportH * 0.46, viewportH - 180));
-  const baseY = minY + rng() * (maxY - minY);
+  const defrost = normalizeSantaDefrost(opts.defrost);
+  const maxFloorSnow = Math.max(0, Number(opts.maxFloorSnow) || 0);
+  const snowTopY = viewportH - maxFloorSnow;
+
+  let minY = Math.max(68, viewportH * 0.11);
+  let maxY = Math.max(minY + 40, Math.min(viewportH * 0.46, viewportH - 180));
+  if (defrost === "off" && maxFloorSnow > 0) {
+    const skyCeiling = snowTopY - 52 * scale;
+    maxY = Math.min(maxY, skyCeiling);
+    minY = Math.min(minY, Math.max(46, maxY - 24));
+    if (maxY < minY) maxY = minY;
+  } else if (defrost === "tunnel" && maxFloorSnow > 130) {
+    minY = Math.max(58, snowTopY + 46 * scale);
+    maxY = Math.max(minY + 12, Math.min(viewportH - 76 * scale, viewportH * 0.72));
+    if (minY > maxY) minY = maxY;
+  } else if (defrost === "plow" && maxFloorSnow > 90) {
+    minY = Math.max(58, snowTopY - 10 * scale);
+    maxY = Math.max(
+      minY + 12,
+      Math.min(viewportH - 76 * scale, snowTopY + Math.min(130, maxFloorSnow * 0.42))
+    );
+    if (minY > maxY) minY = maxY;
+  }
+  const baseY = minY + rng() * Math.max(0, maxY - minY);
   const waveAmp = (16 + rng() * 24) * scale;
   const waveFreq = 0.0032 + rng() * 0.0018;
   const wavePhase = rng() * Math.PI * 2;
@@ -149,6 +209,11 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
     gallopPhase: rng() * Math.PI * 2,
     tick: 0,
     giftMode,
+    defrost,
+    meltingNow: 0,
+    drawOverFloor: defrost !== "off",
+    prevNoseX: null,
+    prevNoseY: null,
     dropXs,
     nextDropIdx: 0,
     message: opts.message !== undefined ? String(opts.message) : "",
@@ -206,6 +271,8 @@ export function createGiftObject(x, y, vx, vy, scale = 1, rng = Math.random) {
     idlePhase: rng() * Math.PI * 2,
     palette: pal,
     landed: false,
+    bounces: 0,
+    countedLanded: false,
     surfaceEl: null,
     isSticky: false,
     localXOffset: 0,
@@ -422,7 +489,7 @@ function drawElf(ctx, x, y, wavePhase, hatHue, isDark, scaleHint = 1) {
   ctx.restore();
 }
 
-function drawReindeer(ctx, rx, ry, stridePhase, isRudolph, isDark) {
+function drawReindeer(ctx, rx, ry, stridePhase, isRudolph, isDark, meltHeat = 0) {
   ctx.save();
   ctx.translate(rx, ry);
   const pitch = Math.cos(stridePhase) * 0.065;
@@ -514,20 +581,23 @@ function drawReindeer(ctx, rx, ry, stridePhase, isRudolph, isDark) {
   ctx.arc(8.6, 1.8, 1.4, 0, Math.PI * 2);
   ctx.fill();
 
-  // Rudolph's glowing red nose on the lead reindeer
+  // Rudolph's glowing red nose on the lead reindeer (flares hot orange-red when defrosting snow!)
   if (isRudolph) {
-    const glow = ctx.createRadialGradient(18.8, -11.5, 0.5, 18.8, -11.5, 8.5);
-    glow.addColorStop(0, "rgba(254, 202, 202, 0.98)");
-    glow.addColorStop(0.3, "rgba(239, 68, 68, 0.85)");
+    const heat = Math.max(0, Math.min(1, meltHeat || 0));
+    const glowR = 8.5 + heat * 16;
+    const glow = ctx.createRadialGradient(18.8, -11.5, 0.5, 18.8, -11.5, glowR);
+    glow.addColorStop(0, heat > 0.15 ? "rgba(255, 247, 205, 0.99)" : "rgba(254, 202, 202, 0.98)");
+    glow.addColorStop(0.28, heat > 0.15 ? "rgba(249, 115, 22, 0.92)" : "rgba(239, 68, 68, 0.85)");
+    glow.addColorStop(0.62, `rgba(239, 68, 68, ${(0.25 + heat * 0.45).toFixed(2)})`);
     glow.addColorStop(1, "rgba(239, 68, 68, 0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(18.8, -11.5, 8.5, 0, Math.PI * 2);
+    ctx.arc(18.8, -11.5, glowR, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = "#ef4444";
+    ctx.fillStyle = heat > 0.25 ? "#fb923c" : "#ef4444";
     ctx.beginPath();
-    ctx.arc(18.8, -11.5, 2.0, 0, Math.PI * 2);
+    ctx.arc(18.8, -11.5, 2.0 + heat * 0.9, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -619,7 +689,15 @@ export function drawSantaFlight(ctx, flight, isDark) {
   // 3. Draw Reindeer Team
   for (let i = 0; i < deerCoords.length; i++) {
     const dc = deerCoords[i];
-    drawReindeer(ctx, dc.rx, dc.ry, dc.stride, i === deerCoords.length - 1, isDark);
+    drawReindeer(
+      ctx,
+      dc.rx,
+      dc.ry,
+      dc.stride,
+      i === deerCoords.length - 1,
+      isDark,
+      flight.meltingNow || 0
+    );
   }
 
   // 4. Sleigh Steel Runners & Struts
@@ -867,15 +945,18 @@ export function drawSantaGifts(ctx, giftList, isDark) {
     const sz = g.size;
     const half = sz * 0.5;
 
+    const rolling = g.landed && Math.abs(g.vx || 0) > 0.06;
     const idleCycle = (g.restFrames + Math.floor((g.idlePhase || 0) * 22)) % 150;
     const wiggle =
-      g.landed && idleCycle < 26
+      g.landed && !rolling && idleCycle < 26
         ? Math.sin((idleCycle / 26) * Math.PI * 4) * 0.11
         : 0;
+    // Square box lifts slightly on its corners while tumbling down a snow slope
+    const cornerLift = rolling ? Math.abs(Math.sin(g.rot * 2)) * sz * 0.14 : 0;
 
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha));
-    ctx.translate(g.x, g.y - half * 0.85);
+    ctx.translate(g.x, g.y - half * 0.85 - cornerLift);
     ctx.rotate(g.rot + wiggle);
 
     // Subtle ground contact shadow when landed
