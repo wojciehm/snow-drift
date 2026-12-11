@@ -216,6 +216,7 @@ git clone https://github.com/wojciehm/snow-drift.git
 cd snow-drift
 npm install
 npm test
+npm run test:e2e
 ```
 
 ---

@@ -66,11 +66,13 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "npm run build && node --test tests/*.test.mjs",
+    "test:e2e": "npm run build && node tests/e2e/browser-e2e.mjs",
     "size": "node scripts/build.mjs --report",
     "prepublishOnly": "npm test"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.25.0",
+    "playwright": "^1.66.0"
   },
   "engines": {
     "node": ">=18.0.0"

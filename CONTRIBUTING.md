@@ -11,6 +11,7 @@ git clone https://github.com/wojciehm/snow-drift.git
 cd snow-drift
 npm install
 npm test
+npm run test:e2e
 ```
 
 `npm run build` compiles ESM (`dist/snow-drift.js`), CommonJS (`dist/snow-drift.cjs`), minified IIFE (`dist/snow-drift.min.js`), and TypeScript declarations (`dist/snow-drift.d.ts`), and copies the browser bundle into `demo/`.
@@ -42,7 +43,7 @@ To test in a browser, serve the repository root with any static HTTP server (for
 
 1. **Zero runtime dependencies:** `dependencies` in `package.json` stays empty. All physics, SVG UI, shaders, and audio synthesis use standard browser APIs.
 2. **Bundle size budget (`< 52 KB` gzipped):** `npm test` checks the gzipped size of `dist/snow-drift.min.js`.
-3. **Committed `dist/` matches `src/`:** CI runs `npm run build` and verifies `git diff --exit-code` on `dist/` and `demo/snow-drift.min.js`, so hand-edited or stale bundles fail the check.
+3. **Committed `dist/` matches `src/`:** CI runs `npm run build` and verifies `git diff --exit-code` on `dist/` and `demo/snow-drift.min.js` for contributor PRs, and runs the full Chromium Desktop + Mobile Touchscreen E2E suite (`tests/e2e/browser-e2e.mjs`) on every PR and dependency bump.
 4. **SSR safety:** Importing `@wojcieh/snow-drift` in Node.js (Next.js, Astro, Nuxt, SvelteKit) must not read `window`, `document`, or `HTMLElement` at module evaluation time.
 5. **Private property mangling (`mangleProps: /^_[^_]/`):** `scripts/build.mjs` mangles single-underscore properties (`_foo`) in `dist/snow-drift.min.js`. Public methods on `SnowDriftElement` and cross-module controller methods must not start with `_`. Expando properties on host DOM elements must start with double underscores (`__snow*`, such as `el.__snowDriftStore`).
 6. **In-place UI updates and pointer pass-through:** Never wipe live interactive containers with `innerHTML = ""` during animation frames, because doing so breaks active `mousedown` -> `mouseup` clicks and drops keyboard focus. Keep `pointer-events: none` and `aria-hidden="true"` on all `<canvas>` elements, and keep `prefers-reduced-motion: reduce` working.
