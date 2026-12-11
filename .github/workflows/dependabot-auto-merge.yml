@@ -1,23 +1,35 @@
 name: Dependabot Auto-Approve & Merge
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
 
 permissions:
   contents: write
   pull-requests: write
 
 jobs:
-  dependabot:
-    name: Auto-approve & queue auto-merge for Dependabot
+  auto-merge:
+    name: Approve & merge verified Dependabot PR
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
+    if: >
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
     steps:
-      - name: Approve and enable squash auto-merge (waits for required CI & E2E checks)
+      - name: Approve and squash-merge Dependabot PR after CI & E2E pass
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
+          REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          gh pr review --approve "$PR_URL"
-          gh pr merge --auto --squash "$PR_URL"
+          PR_NUM=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --state open --json number,author,headRefOid -q '.[] | select(.author.login == "app/dependabot" and .headRefOid == "'"$HEAD_SHA"'") | .number' | head -n 1)
+          if [ -z "$PR_NUM" ]; then
+            echo "No matching open Dependabot PR for $HEAD_BRANCH ($HEAD_SHA)."
+            exit 0
+          fi
+          echo "Approving and enabling auto-merge on Dependabot PR #$PR_NUM..."
+          gh pr review "$PR_NUM" --repo "$REPO" --approve
+          gh pr merge "$PR_NUM" --repo "$REPO" --auto --squash
