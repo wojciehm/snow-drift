@@ -26,6 +26,7 @@ import {
   normalizeSantaDefrost,
   getRudolphNoseCoords,
   getSleighTailX,
+  computeSantaTargetY,
   createGiftObject,
   createSantaFlight,
   rescheduleFlightGifts,
@@ -673,8 +674,16 @@ export class SnowDriftElement extends BaseElement {
         if (this._santaFlight && !this._santaFlight.done) {
           this._santaFlight.defrost = nextDefrost;
           this._santaFlight.drawOverFloor = nextDefrost !== "off";
+          if (this._h > 0) {
+            this._santaFlight.targetBaseY = computeSantaTargetY(
+              this._h,
+              this._santaFlight.scale,
+              nextDefrost,
+              this._floorEnabled ? this._maxFloorSnowHeight() : 0
+            );
+          }
         }
-        if (nextDefrost === "off") {
+        if (nextDefrost !== "tunnel") {
           this._rudolphTunnels.length = 0;
         }
         break;
@@ -1136,6 +1145,7 @@ export class SnowDriftElement extends BaseElement {
     const flight = createSantaFlight(this._w, this._h, merged);
     if (Number.isFinite(options.altitude)) {
       flight.baseY = Number(options.altitude);
+      flight.targetBaseY = flight.baseY;
       flight.y = flight.baseY;
     }
     if (Number.isFinite(options.progress) && options.progress > 0) {
@@ -2563,27 +2573,61 @@ export class SnowDriftElement extends BaseElement {
         const gradCut = ctx.createRadialGradient(
           seg.x,
           seg.y,
-          seg.r * 0.62,
+          seg.r * 0.8,
           seg.x,
           seg.y,
-          seg.r * 1.08
+          seg.r * 1.06
         );
         gradCut.addColorStop(0, "rgba(0, 0, 0, 1)");
         gradCut.addColorStop(1, "rgba(0, 0, 0, 0)");
         ctx.fillStyle = gradCut;
         ctx.beginPath();
-        ctx.arc(seg.x, seg.y, seg.r * 1.08, 0, Math.PI * 2);
+        ctx.arc(seg.x, seg.y, seg.r * 1.06, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalCompositeOperation = "source-over";
-      // Subtle glowing melted rim around fresh tunnel bore
-      for (let t = 0; t < this._rudolphTunnels.length; t++) {
-        const seg = this._rudolphTunnels[t];
-        if (seg.r <= 2 || seg.glow <= 0.04) continue;
-        ctx.strokeStyle = `rgba(249, 115, 22, ${(seg.glow * 0.36).toFixed(2)})`;
-        ctx.lineWidth = 2.4;
+      // Smooth continuous upper cavern ceiling shadow & lower snow lip (no internal ring seams!)
+      if (this._rudolphTunnels.length >= 2) {
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = isDark ? "rgba(15, 34, 62, 0.55)" : "rgba(100, 138, 178, 0.45)";
         ctx.beginPath();
-        ctx.arc(seg.x, seg.y, seg.r * 0.98, 0, Math.PI * 2);
+        let started = false;
+        for (let t = 0; t < this._rudolphTunnels.length; t++) {
+          const seg = this._rudolphTunnels[t];
+          if (seg.r <= 3) {
+            started = false;
+            continue;
+          }
+          const prev = t > 0 ? this._rudolphTunnels[t - 1] : null;
+          if (!started || (prev && Math.abs(seg.x - prev.x) > 36)) {
+            ctx.moveTo(seg.x, seg.y - seg.r * 1.02);
+            started = true;
+          } else {
+            ctx.lineTo(seg.x, seg.y - seg.r * 1.02);
+          }
+        }
+        ctx.stroke();
+
+        ctx.lineWidth = 2.0;
+        ctx.strokeStyle = isDark ? "rgba(255, 255, 255, 0.45)" : "rgba(255, 255, 255, 0.72)";
+        ctx.beginPath();
+        started = false;
+        for (let t = 0; t < this._rudolphTunnels.length; t++) {
+          const seg = this._rudolphTunnels[t];
+          if (seg.r <= 3) {
+            started = false;
+            continue;
+          }
+          const prev = t > 0 ? this._rudolphTunnels[t - 1] : null;
+          if (!started || (prev && Math.abs(seg.x - prev.x) > 36)) {
+            ctx.moveTo(seg.x, seg.y + seg.r * 0.98);
+            started = true;
+          } else {
+            ctx.lineTo(seg.x, seg.y + seg.r * 0.98);
+          }
+        }
         ctx.stroke();
       }
       ctx.restore();
@@ -2955,7 +2999,7 @@ export class SnowDriftElement extends BaseElement {
           g.surfaceEl = hitSurf.el || null;
           g.isSticky = Boolean(hitSurf.isSticky);
           g.localXOffset = g.x - hitSurf.left;
-          g.vx = g.vx * 0.52 + hitSlope * 0.95;
+          g.vx = Math.abs(hitSlope) > 0.055 ? g.vx * 0.52 + hitSlope * 1.15 : g.vx * 0.18;
           g.vy = 0;
           g.vrot = 0;
           if (!g.countedLanded) {
@@ -2992,7 +3036,7 @@ export class SnowDriftElement extends BaseElement {
           g.surfaceEl = null;
           g.isSticky = true;
           g.y = groundY + 1;
-          g.vx = g.vx * 0.55 + floorSlope * 1.05;
+          g.vx = Math.abs(floorSlope) > 0.045 ? g.vx * 0.55 + floorSlope * 1.2 : g.vx * 0.18;
           g.vy = 0;
           g.vrot = 0;
           depositBottom(this._bottomBins, g.x / BIN_PX, 2.4, maxBottomH, 0.9);
@@ -3048,8 +3092,9 @@ export class SnowDriftElement extends BaseElement {
     }
 
     const mode = sf.defrost;
-    const boreR = 34 * (sf.scale || 1);
-    const meltR = 46 * (sf.scale || 1);
+    const s = sf.scale || 1;
+    const boreR = 40 * s;
+    const meltR = 64 * s;
     let didMelt = false;
 
     const emitNoseSteam = (sx, sy, count = 1) => {
@@ -3108,87 +3153,95 @@ export class SnowDriftElement extends BaseElement {
       }
     }
 
-    // Floor snowbank interaction: "plow" vs "tunnel" (mole burrow)
+    // Floor snowbank interaction: "plow" (open-sky canyon melt) vs "tunnel" (underground mole cavern)
     if (this._floorEnabled && this._bottomBins.length > 2) {
       const len = this._bottomBins.length;
       if (mode === "plow") {
-        const bStart = Math.max(0, Math.floor((Math.min(prevX, nose.x) - meltR) / BIN_PX));
-        const bEnd = Math.min(len - 1, Math.ceil((Math.max(prevX, nose.x) + meltR) / BIN_PX));
+        // Thermal Plow: slices EVERYTHING from the top of the snowbank straight down to below the sleigh!
+        const leadAheadX = nose.x + sf.dir * 32 * s;
+        const minX = Math.min(prevX, nose.x, leadAheadX);
+        const maxX = Math.max(prevX, nose.x, leadAheadX);
+        const bStart = Math.max(0, Math.floor((minX - meltR) / BIN_PX));
+        const bEnd = Math.min(len - 1, Math.ceil((maxX + meltR) / BIN_PX));
         for (let b = bStart; b <= bEnd; b++) {
           const bx = b * BIN_PX;
-          const dx = Math.max(0, Math.min(Math.abs(bx - nose.x), Math.abs(bx - prevX)));
-          const effDx = bx >= Math.min(prevX, nose.x) && bx <= Math.max(prevX, nose.x) ? 0 : dx;
+          const effDx = bx >= minX && bx <= maxX ? 0 : Math.min(Math.abs(bx - minX), Math.abs(bx - maxX));
           if (effDx >= meltR) continue;
-          const plowBottomY = nose.y + Math.sqrt(Math.max(0, meltR * meltR - effDx * effDx)) * 0.9;
+          const plowBottomY =
+            nose.y + 8 * s + Math.sqrt(Math.max(0, meltR * meltR - effDx * effDx)) * 0.85;
           const targetH = Math.max(0, this._h - plowBottomY);
           const curH = this._bottomBins[b];
           if (curH > targetH + 0.4) {
             const excess = curH - targetH;
-            const cut = Math.min(excess, Math.max(22, excess * 0.65));
+            const cut = Math.min(excess, Math.max(32, excess * 0.85));
             this._bottomBins[b] = curH - cut;
             didMelt = true;
-            if (excess > 24 && Math.random() < 0.08 && this._chunks.length < MAX_CHUNKS) {
+            if (excess > 16 && Math.random() < 0.14 && this._chunks.length < MAX_CHUNKS) {
               this._chunks.push({
                 x: bx,
-                y: this._h - curH + Math.random() * Math.min(excess, 48),
-                r: 1.8 + Math.random() * 2.2,
-                vx: -sf.dir * (0.4 + Math.random() * 1.1) + this._windCurrent * 0.12,
-                vy: 0.6 + Math.random() * 1.4,
-                alpha: 0.84,
+                y: this._h - curH + Math.random() * Math.min(excess, 56),
+                r: 1.8 + Math.random() * 2.4,
+                vx: -sf.dir * (0.6 + Math.random() * 1.4) + this._windCurrent * 0.12,
+                vy: -0.9 - Math.random() * 1.3,
+                alpha: 0.86,
                 originEl: null,
               });
             }
           }
         }
         if (didMelt) {
-          emitNoseSteam(nose.x, nose.y, 2);
+          emitNoseSteam(nose.x + sf.dir * 16 * s, nose.y, 3);
         }
       } else if (mode === "tunnel") {
+        // Mole Tunnel ("kret"): preserves intact white snow ceiling overhead and cuts a hollow cavern!
         const spanDist = Math.hypot(nose.x - prevX, nose.y - prevY);
-        const steps = Math.max(1, Math.min(18, Math.ceil(spanDist / 12)));
+        const steps = Math.max(1, Math.min(20, Math.ceil(spanDist / 10)));
+        const maxBottomH = this._maxBottomHeight();
         for (let st = 1; st <= steps; st++) {
           const t = st / steps;
           const px = prevX + (nose.x - prevX) * t;
           const py = prevY + (nose.y - prevY) * t;
-          if (px < -10 || px > this._w + 10) continue;
+          if (px < -12 || px > this._w + 12) continue;
           const bIdx = Math.max(0, Math.min(len - 1, Math.round(px / BIN_PX)));
           const snowTopY = this._h - this._bottomBins[bIdx];
 
-          if (snowTopY < py - boreR * 0.52) {
-            // Deep buried snow overhead — bore a hollow mole tunnel!
+          if (snowTopY < py - boreR * 0.32) {
+            // Intact snow roof overhead — carve a crisp hollow underground mole cavern!
             const last = this._rudolphTunnels[this._rudolphTunnels.length - 1];
-            if (!last || Math.hypot(px - last.x, py - last.y) >= 10) {
-              if (this._rudolphTunnels.length >= 180) this._rudolphTunnels.shift();
+            if (!last || Math.hypot(px - last.x, py - last.y) >= 9) {
+              if (this._rudolphTunnels.length >= 220) this._rudolphTunnels.shift();
               this._rudolphTunnels.push({
                 x: px,
-                y: py + 4 * (sf.scale || 1),
+                y: py + 6 * s,
                 r: boreR,
                 maxR: boreR,
+                scale: s,
                 dir: sf.dir,
                 collapsing: false,
-                settleLeft: boreR * 1.15,
+                settleLeft: boreR * 0.52,
                 glow: 1,
               });
             }
             didMelt = true;
-          } else if (snowTopY < py + boreR * 0.85) {
-            // Skimming the top of a shallower snowdrift — melt cleanly from above
-            const halfW = Math.ceil(boreR / BIN_PX);
-            for (let k = -halfW; k <= halfW; k++) {
-              const idx = bIdx + k;
-              if (idx < 0 || idx >= len) continue;
-              const dx = k * BIN_PX;
-              const cutBottomY = py + Math.sqrt(Math.max(0, boreR * boreR - dx * dx)) * 0.85;
-              const targetH = Math.max(0, this._h - cutBottomY);
-              if (this._bottomBins[idx] > targetH) {
-                this._bottomBins[idx] = Math.max(targetH, this._bottomBins[idx] - 14);
-                didMelt = true;
-              }
+          } else if (snowTopY < py + boreR) {
+            // Shallow snowbank without enough ceiling yet — heave up a molehill ridge like a mole!
+            depositBottom(this._bottomBins, px / BIN_PX, 2.2, maxBottomH, 0.45);
+            if (Math.random() < 0.28 && this._chunks.length < MAX_CHUNKS) {
+              this._chunks.push({
+                x: px + (-8 + Math.random() * 16),
+                y: snowTopY - 2,
+                r: 1.8 + Math.random() * 2.2,
+                vx: -sf.dir * (0.5 + Math.random() * 1.1) + (-0.6 + Math.random() * 1.2),
+                vy: -1.8 - Math.random() * 1.6,
+                alpha: 0.9,
+                originEl: null,
+              });
             }
+            didMelt = true;
           }
         }
         if (didMelt) {
-          emitNoseSteam(nose.x, nose.y, 2);
+          emitNoseSteam(nose.x, nose.y, 1);
         }
       }
     }
@@ -3205,13 +3258,15 @@ export class SnowDriftElement extends BaseElement {
 
     for (let i = this._rudolphTunnels.length - 1; i >= 0; i--) {
       const seg = this._rudolphTunnels[i];
-      if (seg.glow > 0) seg.glow = Math.max(0, seg.glow - 0.032);
+      if (seg.glow > 0) seg.glow = Math.max(0, seg.glow - 0.025);
 
       if (!seg.collapsing) {
+        // Keep the open cavern visibly trailing ~115px behind the sleigh before roof caves in!
+        const trailLag = 115 * (seg.scale || 1);
         if (
           tailX === null ||
-          (seg.dir === 1 && tailX > seg.x + seg.maxR * 0.35) ||
-          (seg.dir === -1 && tailX < seg.x - seg.maxR * 0.35)
+          (seg.dir === 1 && tailX > seg.x + trailLag) ||
+          (seg.dir === -1 && tailX < seg.x - trailLag)
         ) {
           seg.collapsing = true;
         }
@@ -3226,36 +3281,36 @@ export class SnowDriftElement extends BaseElement {
         }
 
         if (seg.collapsing) {
-          // Ceiling caves in from top down behind Santa like a mole burrow ("kret")!
-          const shrink = 0.34 + (1 - seg.r / Math.max(1, seg.maxR)) * 0.24;
+          // Ceiling caves in from top down behind Santa like a real mole burrow ("kret")!
+          const shrink = 0.36 + (1 - seg.r / Math.max(1, seg.maxR)) * 0.26;
           seg.r -= shrink;
-          seg.y += shrink * 0.48;
+          seg.y += shrink * 0.56;
 
-          // Spawn falling snow chunks breaking off the collapsing tunnel roof
-          if (seg.r > 5 && Math.random() < 0.36 && this._chunks.length < MAX_CHUNKS) {
+          // Thick curtain of falling snow chunks breaking off the collapsing cavern roof
+          if (seg.r > 4 && Math.random() < 0.52 && this._chunks.length < MAX_CHUNKS) {
             this._chunks.push({
-              x: seg.x + (-0.65 + Math.random() * 1.3) * seg.maxR,
+              x: seg.x + (-0.6 + Math.random() * 1.2) * seg.maxR,
               y: seg.y - seg.r + 1,
-              r: 1.6 + Math.random() * 2.1,
-              vx: this._windCurrent * 0.08 + (-0.35 + Math.random() * 0.7),
-              vy: 0.65 + Math.random() * 1.45,
-              alpha: 0.88,
+              r: 2.0 + Math.random() * 2.2,
+              vx: this._windCurrent * 0.08 + (-0.4 + Math.random() * 0.8),
+              vy: 0.8 + Math.random() * 1.6,
+              alpha: 0.94,
               originEl: null,
               tunnel: true,
               floorLimitY: seg.y + seg.r + 2,
             });
           }
 
-          // Settle the snow column overhead downward as the tunnel roof collapses into the cavity
+          // Gently settle the snow surface overhead into a slumped mole furrow
           if (seg.settleLeft > 0) {
-            const drop = Math.min(seg.settleLeft, shrink * 1.12);
+            const drop = Math.min(seg.settleLeft, shrink * 0.55);
             seg.settleLeft -= drop;
             const spanBins = Math.max(2, Math.round(seg.maxR / BIN_PX));
             for (let k = -spanBins; k <= spanBins; k++) {
               const idx = midB + k;
               if (idx < 0 || idx >= len) continue;
               const weight = Math.cos((k / (spanBins + 1)) * Math.PI * 0.5);
-              this._bottomBins[idx] = Math.max(0, this._bottomBins[idx] - drop * weight * 0.38);
+              this._bottomBins[idx] = Math.max(0, this._bottomBins[idx] - drop * weight * 0.28);
             }
           }
 

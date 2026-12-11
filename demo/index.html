@@ -694,7 +694,7 @@
     telemetry-endpoint="https://www.wojcieh.net/api/winter-almanac"
   ></snow-drift>
 
-  <script src="./snow-drift.min.js?v=ed7ebc56"></script>
+  <script src="./snow-drift.min.js?v=54e761cd"></script>
   <script>
     (function () {
       const snow = document.getElementById("demo-snow");
@@ -912,7 +912,7 @@
       selSantaDefrost.addEventListener("change", () => {
         snow.setAttribute("santa-defrost", selSantaDefrost.value);
         renderLiveSnippet();
-        if (selSantaDefrost.value !== "off" && !snow.santaFlying) {
+        if (selSantaDefrost.value !== "off") {
           summonWithCurrentSettings();
         }
       });

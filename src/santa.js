@@ -111,6 +111,57 @@ export function getSleighTailX(flight) {
   return flight.x - flight.dir * tailLocal * (flight.scale || 1);
 }
 
+/**
+ * Computes the target flight altitude (baseY) based on Rudolph's defrost mode
+ * and current snowbank height so Plow slices the upper bank open to the sky,
+ * Mole Tunnel dives deep underground under an intact snow roof, and Off stays in clear sky.
+ */
+export function computeSantaTargetY(
+  viewportH,
+  scale = 1,
+  defrost = "off",
+  maxFloorSnow = 0,
+  rng = Math.random
+) {
+  const mode = normalizeSantaDefrost(defrost);
+  const snowH = Math.max(0, Number(maxFloorSnow) || 0);
+  const snowTopY = viewportH - snowH;
+
+  let minY = Math.max(68, viewportH * 0.11);
+  let maxY = Math.max(minY + 40, Math.min(viewportH * 0.46, viewportH - 180));
+
+  if (mode === "off" && snowH > 0) {
+    const skyCeiling = snowTopY - 52 * scale;
+    maxY = Math.min(maxY, skyCeiling);
+    minY = Math.min(minY, Math.max(46, maxY - 24));
+    if (maxY < minY) maxY = minY;
+  } else if (mode === "tunnel") {
+    if (snowH >= 115) {
+      // Dive deep inside the snowbank so a thick white snow ceiling stays intact overhead!
+      const ceilMargin = Math.max(76 * scale, snowH * 0.44);
+      const deepY = Math.min(viewportH - 56 * scale, snowTopY + ceilMargin);
+      minY = Math.max(snowTopY + 66 * scale, deepY - 18 * scale);
+      maxY = Math.min(viewportH - 54 * scale, deepY + 18 * scale);
+      if (minY > maxY) minY = maxY = deepY;
+    } else {
+      // Shallow drift: hug the bottom snowbank like a mole burrowing through a snow ridge
+      minY = maxY = Math.max(68, viewportH - Math.max(44, snowH * 0.55));
+    }
+  } else if (mode === "plow") {
+    if (snowH >= 55) {
+      // Slice right through the upper-middle of the snowbank, opening a canyon to the sky!
+      minY = Math.max(60, snowTopY + Math.min(34 * scale, snowH * 0.2));
+      maxY = Math.min(viewportH - 68 * scale, snowTopY + Math.min(130 * scale, snowH * 0.52));
+      if (minY > maxY) minY = maxY = Math.max(60, Math.min(viewportH - 68 * scale, snowTopY + 18));
+    } else {
+      minY = Math.max(68, viewportH - 96 * scale);
+      maxY = Math.max(minY, viewportH - 64 * scale);
+    }
+  }
+
+  return minY + rng() * Math.max(0, maxY - minY);
+}
+
 export function clampSantaInt(val, fallback, min, max) {
   const n = parseInt(val, 10);
   if (!Number.isFinite(n)) return fallback;
@@ -137,32 +188,11 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
 
   const defrost = normalizeSantaDefrost(opts.defrost);
   const maxFloorSnow = Math.max(0, Number(opts.maxFloorSnow) || 0);
-  const snowTopY = viewportH - maxFloorSnow;
-
-  let minY = Math.max(68, viewportH * 0.11);
-  let maxY = Math.max(minY + 40, Math.min(viewportH * 0.46, viewportH - 180));
-  if (defrost === "off" && maxFloorSnow > 0) {
-    const skyCeiling = snowTopY - 52 * scale;
-    maxY = Math.min(maxY, skyCeiling);
-    minY = Math.min(minY, Math.max(46, maxY - 24));
-    if (maxY < minY) maxY = minY;
-  } else if (defrost === "tunnel" && maxFloorSnow > 130) {
-    minY = Math.max(58, snowTopY + 46 * scale);
-    maxY = Math.max(minY + 12, Math.min(viewportH - 76 * scale, viewportH * 0.72));
-    if (minY > maxY) minY = maxY;
-  } else if (defrost === "plow" && maxFloorSnow > 90) {
-    minY = Math.max(58, snowTopY - 10 * scale);
-    maxY = Math.max(
-      minY + 12,
-      Math.min(viewportH - 76 * scale, snowTopY + Math.min(130, maxFloorSnow * 0.42))
-    );
-    if (minY > maxY) minY = maxY;
-  }
-  const baseY = minY + rng() * Math.max(0, maxY - minY);
+  const baseY = computeSantaTargetY(viewportH, scale, defrost, maxFloorSnow, rng);
   const waveAmp = (16 + rng() * 24) * scale;
   const waveFreq = 0.0032 + rng() * 0.0018;
   const wavePhase = rng() * Math.PI * 2;
-  const climbSlope = (-0.06 + rng() * 0.12);
+  const climbSlope = defrost === "tunnel" ? 0 : -0.06 + rng() * 0.12;
 
   const baseSpeed = 2.55 + rng() * 0.65;
   const giftMode = normalizeGiftMode(opts.gifts);
@@ -191,6 +221,7 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
     prevX: startX,
     y: baseY,
     baseY,
+    targetBaseY: baseY,
     startX,
     endX,
     viewportW,
@@ -300,13 +331,18 @@ export function stepSantaFlight(
   const spdRatio = Math.max(0.5, Math.abs(flight.vx) / 2.7);
   flight.gallopPhase += 0.21 * Math.min(3.6, Math.pow(spdRatio, 0.72));
 
+  if (Number.isFinite(flight.targetBaseY) && Math.abs(flight.targetBaseY - flight.baseY) > 0.4) {
+    flight.baseY += (flight.targetBaseY - flight.baseY) * 0.085;
+  }
+
   const distTraveled = (flight.x - flight.startX) * flight.dir;
-  // Flatter, low-drag flight envelope at turbo/supersonic speeds
-  const ampDamp = flight.speedMult >= 5 ? 0.38 : 1;
+  // Flatter, low-drag flight envelope at turbo/supersonic speeds or while burrowing underground
+  const ampDamp = flight.defrost === "tunnel" ? 0.22 : flight.speedMult >= 5 ? 0.38 : 1;
+  const slopeDamp = flight.defrost === "tunnel" ? 0 : ampDamp;
   flight.y =
     flight.baseY +
     Math.sin(distTraveled * flight.waveFreq + flight.wavePhase) * flight.waveAmp * ampDamp +
-    distTraveled * flight.climbSlope * 0.14 * ampDamp;
+    distTraveled * flight.climbSlope * 0.14 * slopeDamp;
   flight.vy = flight.y - prevY;
 
   if (
@@ -489,7 +525,7 @@ function drawElf(ctx, x, y, wavePhase, hatHue, isDark, scaleHint = 1) {
   ctx.restore();
 }
 
-function drawReindeer(ctx, rx, ry, stridePhase, isRudolph, isDark, meltHeat = 0) {
+function drawReindeer(ctx, rx, ry, stridePhase, isRudolph, isDark, meltHeat = 0, defrostMode = "off") {
   ctx.save();
   ctx.translate(rx, ry);
   const pitch = Math.cos(stridePhase) * 0.065;
@@ -581,10 +617,39 @@ function drawReindeer(ctx, rx, ry, stridePhase, isRudolph, isDark, meltHeat = 0)
   ctx.arc(8.6, 1.8, 1.4, 0, Math.PI * 2);
   ctx.fill();
 
-  // Rudolph's glowing red nose on the lead reindeer (flares hot orange-red when defrosting snow!)
+  // Rudolph's glowing red nose on the lead reindeer
+  // - "plow": blazing forward thermal blowtorch cone melting snow open to the sky
+  // - "tunnel": intense crimson-amber mole-borer headlamp cutting through underground snow
   if (isRudolph) {
     const heat = Math.max(0, Math.min(1, meltHeat || 0));
-    const glowR = 8.5 + heat * 16;
+    if (defrostMode === "plow") {
+      const jetLen = 46 + heat * 36;
+      const jetSpread = 16 + heat * 14;
+      const jetGrad = ctx.createLinearGradient(18.8, -11.5, 18.8 + jetLen, -11.5);
+      jetGrad.addColorStop(0, "rgba(255, 251, 200, 0.92)");
+      jetGrad.addColorStop(0.32, "rgba(249, 115, 22, 0.68)");
+      jetGrad.addColorStop(0.7, "rgba(239, 68, 68, 0.28)");
+      jetGrad.addColorStop(1, "rgba(239, 68, 68, 0)");
+      ctx.fillStyle = jetGrad;
+      ctx.beginPath();
+      ctx.moveTo(18.8, -11.5);
+      ctx.lineTo(18.8 + jetLen, -11.5 - jetSpread);
+      ctx.quadraticCurveTo(18.8 + jetLen + 10, -11.5, 18.8 + jetLen, -11.5 + jetSpread);
+      ctx.closePath();
+      ctx.fill();
+    } else if (defrostMode === "tunnel") {
+      const digR = 20 + heat * 14;
+      const digGrad = ctx.createRadialGradient(22, -11.5, 1, 22, -11.5, digR);
+      digGrad.addColorStop(0, "rgba(255, 237, 213, 0.92)");
+      digGrad.addColorStop(0.4, "rgba(239, 68, 68, 0.55)");
+      digGrad.addColorStop(1, "rgba(239, 68, 68, 0)");
+      ctx.fillStyle = digGrad;
+      ctx.beginPath();
+      ctx.arc(22, -11.5, digR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const glowR = 8.5 + heat * 15;
     const glow = ctx.createRadialGradient(18.8, -11.5, 0.5, 18.8, -11.5, glowR);
     glow.addColorStop(0, heat > 0.15 ? "rgba(255, 247, 205, 0.99)" : "rgba(254, 202, 202, 0.98)");
     glow.addColorStop(0.28, heat > 0.15 ? "rgba(249, 115, 22, 0.92)" : "rgba(239, 68, 68, 0.85)");
@@ -595,7 +660,7 @@ function drawReindeer(ctx, rx, ry, stridePhase, isRudolph, isDark, meltHeat = 0)
     ctx.arc(18.8, -11.5, glowR, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = heat > 0.25 ? "#fb923c" : "#ef4444";
+    ctx.fillStyle = defrostMode === "plow" ? "#fb923c" : "#ef4444";
     ctx.beginPath();
     ctx.arc(18.8, -11.5, 2.0 + heat * 0.9, 0, Math.PI * 2);
     ctx.fill();
@@ -696,7 +761,8 @@ export function drawSantaFlight(ctx, flight, isDark) {
       dc.stride,
       i === deerCoords.length - 1,
       isDark,
-      flight.meltingNow || 0
+      flight.meltingNow || 0,
+      flight.defrost || "off"
     );
   }
 

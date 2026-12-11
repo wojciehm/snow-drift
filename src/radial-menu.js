@@ -951,8 +951,15 @@ export class RadialWheelController {
             ["off", "plow", "tunnel"],
             defMode
           );
-          if (next !== "off" && !h.santaFlying) {
-            h.flySanta({ wake: true, defrost: next });
+          if (next !== "off") {
+            const sf = h._santaFlight;
+            const pastMid =
+              sf &&
+              !sf.done &&
+              Math.abs(sf.x - sf.startX) / Math.max(1, Math.abs(sf.endX - sf.startX)) > 0.55;
+            if (!h.santaFlying || pastMid) {
+              h.flySanta({ wake: true, defrost: next });
+            }
           }
         }
       );

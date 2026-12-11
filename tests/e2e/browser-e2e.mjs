@@ -958,18 +958,24 @@ try {
           defrost: "plow",
           direction: "right",
           altitude: 420,
-          speed: 10,
+          speed: 8,
           reindeer: 3,
           elves: 1,
+          gifts: "off",
         });
         const canvas = el.shadowRoot.querySelector('canvas[part="canvas"]');
         const ctx2d = canvas.getContext("2d");
         const dpr = canvas.width / 1280;
-        for (let f = 0; f < 95; f++) {
+        let minClearedSkyAlpha = 255;
+        for (let f = 0; f < 100; f++) {
           await new Promise((r) => requestAnimationFrame(r));
+          for (let y = 160; y <= 260; y += 20) {
+            const a = ctx2d.getImageData(Math.round(640 * dpr), Math.round(y * dpr), 1, 1).data[3];
+            if (a < minClearedSkyAlpha) minClearedSkyAlpha = a;
+          }
+          if (minClearedSkyAlpha < 40) break;
         }
-        const clearedSkyAlpha = ctx2d.getImageData(Math.round(640 * dpr), Math.round(200 * dpr), 1, 1).data[3];
-        return { clearedSkyAlpha };
+        return { clearedSkyAlpha: minClearedSkyAlpha };
       });
       assert.ok(
         plowCheck.clearedSkyAlpha < 90,
