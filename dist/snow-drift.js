@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v2.1.2 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v2.1.3 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 
 // src/physics.js
 var BIN_PX = 5;
