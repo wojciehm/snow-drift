@@ -373,7 +373,15 @@ try {
 
     await realHoldClick(page, '.sd-sector[data-sector="snow"]', 20);
     await realHoldClick(page, '[data-chip="persist"]', 20);
-    await page.evaluate(() => document.querySelector("snow-drift").seedDrifts(0.9));
+    await page.evaluate(() => {
+      document.querySelector("snow-drift").seedDrifts(0.9);
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    const savedSnap = await page.evaluate(() => {
+      const raw = sessionStorage.getItem("snow-drift-persist-v2");
+      return raw ? JSON.parse(raw) : null;
+    });
+    assert.ok(savedSnap && Array.isArray(savedSnap.bins) && Math.max(...savedSnap.bins) > 15);
     await page.reload();
     await page.evaluate(() => {
       document.body.innerHTML = `<snow-drift mode="normal"></snow-drift>`;
@@ -382,8 +390,21 @@ try {
       document.body.appendChild(s);
     });
     await page.waitForFunction(() => customElements.get("snow-drift"));
-    await page.waitForTimeout(80);
-    assert.equal(await page.evaluate(() => document.querySelector("snow-drift").getAttribute("persist")), "true");
+    await page.waitForTimeout(160);
+    const restored = await page.evaluate(() => {
+      const el = document.querySelector("snow-drift");
+      const c = el.shadowRoot.querySelector('canvas[part="canvas"]');
+      const ctx2d = c.getContext("2d");
+      const stripH = Math.min(18, c.height);
+      const px = ctx2d.getImageData(0, c.height - stripH, c.width, stripH).data;
+      let nonZero = 0;
+      for (let i = 3; i < px.length; i += 16) {
+        if (px[i] > 20) nonZero++;
+      }
+      return { persist: el.getAttribute("persist"), nonZero };
+    });
+    assert.equal(restored.persist, "true");
+    assert.ok(restored.nonZero > 40, `Expected restored floor drift pixels, got ${restored.nonZero}`);
     await page.close();
   });
 
@@ -524,6 +545,11 @@ try {
     await realHoldClick(page, ".sd-lang-btn", 20);
     assert.equal(await page.textContent("[data-snow-drift-label]"), "Snow: Light");
 
+    const webglBefore = await page.evaluate(() =>
+      Boolean(document.querySelector("snow-drift").shadowRoot.querySelector('canvas[part="webgl-canvas"]'))
+    );
+    assert.equal(webglBefore, false, "WebGL canvas should mount lazily only when renderer=webgl");
+
     await realHoldClick(page, '.sd-sector[data-sector="snow"]', 20);
     await realHoldClick(page, '[data-chip="webgl"]', 20);
     await realHoldClick(page, '[data-chip="parallax"]', 20);
@@ -539,6 +565,7 @@ try {
     const visualState = await page.evaluate(() => {
       const sr = document.querySelector("snow-drift").shadowRoot;
       const bgC = sr.querySelector('canvas[part="parallax-canvas"]');
+      const glC = sr.querySelector('canvas[part="webgl-canvas"]');
       const bgZ = window.getComputedStyle(bgC).zIndex;
       const cardTranslate = document.getElementById("card1").style.getPropertyValue("translate");
       const px = bgC.getContext("2d").getImageData(0, 0, Math.min(400, bgC.width), Math.min(400, bgC.height)).data;
@@ -549,12 +576,18 @@ try {
       return {
         bgDisplay: bgC.style.display,
         bgZ: Number(bgZ),
+        glMounted: Boolean(glC),
+        glDisplay: glC ? glC.style.display : "",
+        glWidth: glC ? glC.width : 0,
         nonZeroAlpha,
         cardTranslate,
       };
     });
     assert.equal(visualState.bgDisplay, "block");
     assert.equal(visualState.bgZ, 9989);
+    assert.equal(visualState.glMounted, true);
+    assert.equal(visualState.glDisplay, "block");
+    assert.ok(visualState.glWidth > 0);
     assert.ok(visualState.nonZeroAlpha > 20);
     assert.ok(
       (visualState.cardTranslate.startsWith("0 ") || visualState.cardTranslate.startsWith("0px ")) &&
@@ -691,6 +724,90 @@ try {
     assert.equal(await mPage.evaluate(() => document.querySelector("snow-drift").stats.giftsUnwrapped), 2);
 
     await mobileCtx.close();
+  });
+
+  await check("E2E-09", "disconnectedCallback clears userSelect/translate, pointercancel aborts snowball, and reducedMotion defaults to off", async () => {
+    const page = trackErrors(await ctx.newPage());
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`http://127.0.0.1:${port}/__fixture/lifecycle`);
+    await page.evaluate(() => {
+      localStorage.clear();
+      document.body.innerHTML = `
+        <div id="lc-card" class="lc-s" style="margin:80px;width:300px;height:120px;background:#1e293b">Card</div>
+        <snow-drift mode="normal" surfaces=".lc-s" snowballs="true" css-vars="true" renderer="webgl"></snow-drift>
+      `;
+      const s = document.createElement("script");
+      s.src = "/dist/snow-drift.min.js";
+      document.body.appendChild(s);
+    });
+    await page.waitForFunction(() => customElements.get("snow-drift"));
+    await page.waitForTimeout(100);
+
+    await page.evaluate(() => {
+      const el = document.querySelector("snow-drift");
+      el.seedDrifts(0.95);
+      el.refresh();
+    });
+
+    await page.mouse.move(40, 40);
+    await page.mouse.down();
+    await page.mouse.move(90, 40);
+    const duringDrag = await page.evaluate(() => ({
+      userSelect: document.documentElement.style.userSelect,
+      cardTranslate: document.getElementById("lc-card").style.getPropertyValue("translate"),
+    }));
+    assert.equal(duringDrag.userSelect, "none");
+    assert.ok(duringDrag.cardTranslate.length > 0);
+
+    await page.evaluate(() => {
+      window.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true }));
+    });
+    const afterCancel = await page.evaluate(() => ({
+      userSelect: document.documentElement.style.userSelect,
+      thrown: document.querySelector("snow-drift").stats.snowballsThrown,
+    }));
+    assert.equal(afterCancel.userSelect, "");
+    assert.equal(afterCancel.thrown, 0);
+
+    await page.mouse.move(40, 40);
+    await page.mouse.down();
+    await page.mouse.move(90, 40);
+    assert.equal(await page.evaluate(() => document.documentElement.style.userSelect), "none");
+
+    await page.evaluate(() => {
+      document.querySelector("snow-drift").remove();
+    });
+    const afterDisconnect = await page.evaluate(() => ({
+      userSelect: document.documentElement.style.userSelect,
+      cardTranslate: document.getElementById("lc-card").style.getPropertyValue("translate"),
+      snowLoad: document.getElementById("lc-card").style.getPropertyValue("--snow-load"),
+    }));
+    assert.equal(afterDisconnect.userSelect, "");
+    assert.equal(afterDisconnect.cardTranslate, "");
+    assert.equal(afterDisconnect.snowLoad, "");
+    await page.close();
+
+    const rmPage = trackErrors(await ctx.newPage());
+    await rmPage.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await rmPage.setViewportSize({ width: 1280, height: 720 });
+    await rmPage.goto(`http://127.0.0.1:${port}/__fixture/reduced-motion`);
+    await rmPage.evaluate(() => {
+      localStorage.clear();
+      document.body.innerHTML = `<snow-drift mode="normal"></snow-drift>`;
+      const s = document.createElement("script");
+      s.src = "/dist/snow-drift.min.js";
+      document.body.appendChild(s);
+    });
+    await rmPage.waitForFunction(() => customElements.get("snow-drift"));
+    await rmPage.waitForTimeout(80);
+    const rmState = await rmPage.evaluate(() => {
+      const el = document.querySelector("snow-drift");
+      return { mode: el.mode, active: el.active };
+    });
+    assert.equal(rmState.mode, "off");
+    assert.equal(rmState.active, false);
+    await rmPage.close();
   });
 } finally {
   await browser.close();

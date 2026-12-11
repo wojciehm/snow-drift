@@ -37,3 +37,6 @@ CREATE TABLE IF NOT EXISTS almanac_daily (
   wheel_opens INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (site, day)
 );
+
+CREATE INDEX IF NOT EXISTS idx_almanac_daily_day_site
+  ON almanac_daily (day DESC, site ASC);

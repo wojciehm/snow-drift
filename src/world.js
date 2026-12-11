@@ -6,7 +6,7 @@
  */
 
 import { BIN_PX, baseSurfaceY, depositOnSurface, depositBottom } from "./physics.js";
-import { shatterIciclesNear } from "./ice.js";
+import { shatterIciclesNear, getRadialPuffSprite } from "./ice.js";
 
 /**
  * Checks whether a DOM element under the pointer is an interactive control
@@ -30,7 +30,8 @@ const SNOWBALL_GRAV = 0.36;
  */
 export class SnowballManager {
   constructor() {
-    this.packing = null; // { startX, startY, curX, curY, radius }
+    this.packing = null;
+    this.dragged = false;
     this.balls = [];
     this.splats = [];
   }
@@ -75,6 +76,7 @@ export class SnowballManager {
       curY: clientY,
       radius: 8,
     };
+    this.dragged = false;
     return true;
   }
 
@@ -83,7 +85,15 @@ export class SnowballManager {
     this.packing.curX = clientX;
     this.packing.curY = clientY;
     this.packing.radius = Math.min(12.5, this.packing.radius + 0.15);
-    return Math.hypot(clientX - this.packing.startX, clientY - this.packing.startY) > 5;
+    if (Math.hypot(clientX - this.packing.startX, clientY - this.packing.startY) > 5) {
+      this.dragged = true;
+    }
+    return this.dragged;
+  }
+
+  cancelPack() {
+    this.packing = null;
+    this.dragged = false;
   }
 
   _computeBallistics(sx, sy, tx, ty) {
@@ -98,6 +108,7 @@ export class SnowballManager {
     if (!this.packing) return null;
     const p = this.packing;
     this.packing = null;
+    this.dragged = false;
     const dist = Math.hypot(p.curX - p.startX, p.curY - p.startY);
 
     let sx = p.startX;
@@ -105,7 +116,6 @@ export class SnowballManager {
     const tx = p.curX;
     const ty = p.curY;
 
-    // Quick click without dragging: launch from bottom snowbank straight onto the clicked target!
     if (dist <= 12) {
       const sideOffset = (Math.random() < 0.5 ? -1 : 1) * (45 + Math.random() * 95);
       sx = Math.max(36, Math.min(viewportW - 36, tx + sideOffset));
@@ -812,7 +822,10 @@ export class ChimneyManager {
 
   scan(enabled, customSelector, surfaces, viewportW, viewportH) {
     this.chimneys = [];
-    if (!enabled || typeof document === "undefined") return;
+    if (!enabled || typeof document === "undefined") {
+      this._autoEls.length = 0;
+      return;
+    }
 
     const selectors = ["[data-snow-chimney]"];
     if (customSelector && customSelector.trim()) selectors.push(customSelector.trim());
@@ -822,8 +835,6 @@ export class ChimneyManager {
       nodes = document.querySelectorAll(selectors.join(", "));
     } catch (_) {}
 
-    // If enabled with boolean `chimneys` and no explicit [data-snow-chimney] exists yet,
-    // keep up to 2 cozy chimneys pinned to wide cards so they don't jump while scrolling!
     if (nodes.length === 0 && surfaces.length > 0) {
       const kept = [];
       for (let k = 0; k < this._autoEls.length; k++) {
@@ -862,6 +873,7 @@ export class ChimneyManager {
       this._autoEls = kept;
       return;
     }
+    this._autoEls.length = 0;
 
     for (let i = 0; i < nodes.length && this.chimneys.length < 8; i++) {
       const el = nodes[i];
@@ -916,17 +928,26 @@ export class ChimneyManager {
   }
 
   draw(ctx, enabled, isDark) {
-    // Smoke puffs behind chimney cap
-    for (let i = 0; i < this.smoke.length; i++) {
-      const p = this.smoke[i];
+    if (this.smoke.length > 0) {
       const col = isDark ? "203, 213, 225" : "100, 116, 139";
-      const grad = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, p.r);
-      grad.addColorStop(0, `rgba(${col}, ${p.alpha.toFixed(3)})`);
-      grad.addColorStop(1, `rgba(${col}, 0)`);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fill();
+      const sprite = getRadialPuffSprite(col);
+      if (sprite) {
+        ctx.save();
+        for (let i = 0; i < this.smoke.length; i++) {
+          const p = this.smoke[i];
+          ctx.globalAlpha = Math.max(0, p.alpha);
+          ctx.drawImage(sprite, p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+        }
+        ctx.restore();
+      } else {
+        for (let i = 0; i < this.smoke.length; i++) {
+          const p = this.smoke[i];
+          ctx.fillStyle = `rgba(${col}, ${(p.alpha * 0.5).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
 
     if (!enabled) return;

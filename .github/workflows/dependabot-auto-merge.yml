@@ -25,11 +25,32 @@ jobs:
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          PR_NUM=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --state open --json number,author,headRefOid -q '.[] | select(.author.login == "app/dependabot" and .headRefOid == "'"$HEAD_SHA"'") | .number' | head -n 1)
+          PR_JSON=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --state open --json number,author,headRefOid,title,body)
+          PR_NUM=$(printf '%s' "$PR_JSON" | node -e '
+            const prs = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const sha = process.env.HEAD_SHA;
+            const pr = prs.find((p) => p.author?.login === "app/dependabot" && p.headRefOid === sha);
+            if (!pr) process.exit(0);
+            const lines = [pr.title || "", ...(pr.body || "").split(/\r?\n/)];
+            for (const line of lines) {
+              const m = line.match(/^(?:chore\(deps[^)]*\):\s*bump|[-*]\s*(?:Bumps|Updates)|Bumps|Updates)\b.*?\bfrom v?(\d+)(?:\.\d+)* to v?(\d+)(?:\.\d+)*/i);
+              if (m && m[1] !== m[2]) {
+                console.error(`Skipping major Dependabot update #${pr.number}: ${line.trim()}`);
+                process.exit(0);
+              }
+            }
+            process.stdout.write(String(pr.number));
+          ')
           if [ -z "$PR_NUM" ]; then
-            echo "No matching open Dependabot PR for $HEAD_BRANCH ($HEAD_SHA)."
+            echo "No eligible open Dependabot PR for $HEAD_BRANCH ($HEAD_SHA)."
             exit 0
+          fi
+          if gh pr diff "$PR_NUM" --repo "$REPO" -- package.json package-lock.json 2>/dev/null | grep -qE '^[+-].*"esbuild"'; then
+            if ! gh pr diff "$PR_NUM" --repo "$REPO" --name-only | grep -qx 'dist/snow-drift.min.js'; then
+              echo "Skipping PR #$PR_NUM: modifies esbuild without rebuilding dist/."
+              exit 0
+            fi
           fi
           echo "Approving and enabling auto-merge on Dependabot PR #$PR_NUM..."
           gh pr review "$PR_NUM" --repo "$REPO" --approve
-          gh pr merge "$PR_NUM" --repo "$REPO" --auto --squash
+          gh pr merge "$PR_NUM" --repo "$REPO" --auto --squash --match-head-commit "$HEAD_SHA"

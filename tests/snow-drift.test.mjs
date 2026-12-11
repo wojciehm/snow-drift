@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import {
   BIN_PX,
   MODES,
+  MODE_CONFIGS,
   modeConfig,
   parseBorderRadiusPx,
   parseFloorHeightCap,
@@ -36,6 +37,7 @@ import {
 } from "../src/santa.js";
 import {
   SUPPORTED_LANGS,
+  normalizeLangCode,
   registerLocale,
   resolveSnowLang,
   getLocaleDict,
@@ -59,6 +61,8 @@ import {
   WinterBirdFlock,
 } from "../src/world.js";
 import { parseRgbLuminance } from "../src/snow-drift.js";
+import { WinterAudioSynth } from "../src/audio.js";
+import almanacWorker from "../examples/cloudflare-winter-almanac/worker.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -573,4 +577,284 @@ test("Dist artifacts exist and minified v2.1.0 bundle stays under 50 KB gzip bud
     gzBytes.length < 52 * 1024,
     `Expected gzipped bundle < 52 KB, got ${gzBytes.length} bytes`
   );
+});
+
+test("Audit regressions: Object.prototype safety, partial registerLocale, parseRgbLuminance reset, Snowball cancelPack, and audio.destroy", () => {
+  assert.equal(normalizeLangCode("constructor"), "");
+  assert.equal(normalizeLangCode("toString"), "");
+  assert.equal(resolveSnowLang({ attrLang: "constructor", docLang: "toString" }), "en");
+  assert.equal(getLocaleDict("constructor"), getLocaleDict("en"));
+  assert.equal(registerLocale("__proto__", { modeLabel: { normal: "Bad" } }), false);
+  assert.equal(registerLocale("constructor", { modeLabel: { normal: "Bad" } }), false);
+  assert.equal(registerLocale("prototype", { modeLabel: { normal: "Bad" } }), false);
+  assert.equal(parseSantaSpeed("constructor", 1.5), 1.5);
+  assert.equal(parseSantaSpeed("toString", 2), 2);
+  assert.equal(parseSantaInterval("constructor", 24), 24);
+  assert.equal(modeConfig("constructor"), MODE_CONFIGS.normal);
+
+  const origPlNormal = getLocaleDict("pl").modeLabel.normal;
+  try {
+    assert.equal(registerLocale("pl", { modeLabel: { normal: "Śnieg: Własny" } }), true);
+    const plAfter = getLocaleDict("pl");
+    assert.equal(plAfter.modeLabel.normal, "Śnieg: Własny");
+    assert.equal(plAfter.modeLabel.light, "Śnieg: Lekki");
+    assert.equal(plAfter.chips["drop-gifts"], "Zrzuć prezenty! 🎁");
+  } finally {
+    registerLocale("pl", { modeLabel: { normal: origPlNormal } });
+  }
+
+  const origDocument = globalThis.document;
+  try {
+    let curFill = "rgba(0, 0, 0, 0)";
+    const fakeCtx = {
+      clearRect() {},
+      fillRect() {},
+      get fillStyle() {
+        return curFill;
+      },
+      set fillStyle(val) {
+        if (val === "rgba(0, 0, 0, 0)" || val === "color(display-p3 1 1 1)") {
+          curFill = val;
+        }
+      },
+      getImageData() {
+        return {
+          data:
+            curFill === "color(display-p3 1 1 1)"
+              ? new Uint8ClampedArray([255, 255, 255, 255])
+              : new Uint8ClampedArray([0, 0, 0, 0]),
+        };
+      },
+    };
+    globalThis.document = {
+      createElement() {
+        return { width: 0, height: 0, getContext: () => fakeCtx };
+      },
+    };
+    assert.equal(Math.round(parseRgbLuminance("color(display-p3 1 1 1)")), 255);
+    assert.equal(parseRgbLuminance("not-a-valid-css-color"), null);
+  } finally {
+    if (origDocument === undefined) delete globalThis.document;
+    else globalThis.document = origDocument;
+  }
+
+  const sb = new SnowballManager();
+  assert.equal(sb.tryStartPack(100, 100, null, false, [], new Float32Array(40), 720), true);
+  assert.equal(sb.dragged, false);
+  assert.equal(sb.movePack(102, 102), false);
+  assert.equal(sb.dragged, false);
+  assert.equal(sb.movePack(120, 100), true);
+  assert.equal(sb.dragged, true);
+  sb.cancelPack();
+  assert.equal(sb.packing, null);
+  assert.equal(sb.dragged, false);
+  assert.equal(sb.balls.length, 0);
+
+  const audio = new WinterAudioSynth();
+  let closed = false;
+  audio.ctx = { close() { closed = true; } };
+  audio.noiseBuf = {};
+  audio.windGain = {};
+  audio.windFilter = {};
+  audio.lastCrunchTime = 14.5;
+  audio.lastChirpTime = 9.2;
+  audio.destroy();
+  assert.equal(closed, true);
+  assert.equal(audio.ctx, null);
+  assert.equal(audio.lastCrunchTime, 0);
+  assert.equal(audio.lastChirpTime, 0);
+});
+
+test("Cloudflare Winter Almanac worker validates CORS, body limits, JSON object shape, routing, and canonical cache keys", async () => {
+  const origCaches = globalThis.caches;
+  const cacheStore = new Map();
+  let batchCalls = 0;
+  let shouldFailDb = false;
+
+  const mockEnv = {
+    DB: {
+      prepare(sql) {
+        return {
+          sql,
+          args: [],
+          bind(...args) {
+            this.args = args;
+            return this;
+          },
+        };
+      },
+      async batch(stmts) {
+        batchCalls++;
+        if (shouldFailDb) throw new Error("D1 down");
+        if (stmts[0].sql.startsWith("SELECT")) {
+          return [
+            {
+              results: [
+                {
+                  site: "wojcieh.net",
+                  pageviews: 10,
+                  active_views: 8,
+                  active_seconds: 120,
+                  flakes_landed: 400,
+                  gifts_dropped: 4,
+                  gifts_unwrapped: 3,
+                  snowballs_thrown: 2,
+                  santa_hits: 1,
+                  santa_flights: 2,
+                  birds_spooked: 1,
+                  avalanches: 1,
+                  icicles_shattered: 2,
+                  wheel_opens: 3,
+                },
+              ],
+            },
+            { results: [{ site: "wojcieh.net", day: "2026-12-11", pageviews: 10 }] },
+          ];
+        }
+        return [{ success: true }, { success: true }];
+      },
+    },
+  };
+
+  const pending = [];
+  const mockCtx = {
+    waitUntil(p) {
+      pending.push(p);
+    },
+  };
+
+  globalThis.caches = {
+    default: {
+      async match(req) {
+        const hit = cacheStore.get(req.url);
+        return hit ? hit.clone() : undefined;
+      },
+      async put(req, resp) {
+        cacheStore.set(req.url, resp.clone());
+      },
+    },
+  };
+
+  try {
+    const noOriginPost = await almanacWorker.fetch(
+      new Request("https://almanac.example/api/winter-almanac", {
+        method: "POST",
+        body: JSON.stringify({ pageviews: 1 }),
+      }),
+      mockEnv,
+      mockCtx
+    );
+    assert.equal(noOriginPost.status, 403);
+    assert.equal(noOriginPost.headers.get("Access-Control-Allow-Origin"), null);
+
+    const evilPost = await almanacWorker.fetch(
+      new Request("https://almanac.example/api/winter-almanac", {
+        method: "POST",
+        headers: { Origin: "https://evil.example" },
+        body: JSON.stringify({ pageviews: 1 }),
+      }),
+      mockEnv,
+      mockCtx
+    );
+    assert.equal(evilPost.status, 403);
+    assert.equal(evilPost.headers.get("Access-Control-Allow-Origin"), null);
+
+    for (const badBody of ["null", "[]", '"hello"']) {
+      const badJson = await almanacWorker.fetch(
+        new Request("https://almanac.example/api/winter-almanac", {
+          method: "POST",
+          headers: { Origin: "https://wojcieh.net" },
+          body: badBody,
+        }),
+        mockEnv,
+        mockCtx
+      );
+      assert.equal(badJson.status, 400);
+    }
+
+    const hugeStream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("x".repeat(5000)));
+        controller.close();
+      },
+    });
+    const tooLarge = await almanacWorker.fetch(
+      new Request("https://almanac.example/api/winter-almanac", {
+        method: "POST",
+        headers: { Origin: "https://wojcieh.net" },
+        body: hugeStream,
+        duplex: "half",
+      }),
+      mockEnv,
+      mockCtx
+    );
+    assert.equal(tooLarge.status, 413);
+
+    const okPost = await almanacWorker.fetch(
+      new Request("https://almanac.example/api/winter-almanac", {
+        method: "POST",
+        headers: { Origin: "https://wojcieh.net", "CF-Connecting-IP": "198.51.100.1" },
+        body: JSON.stringify({ pageviews: 1, flakesLanded: 42 }),
+      }),
+      mockEnv,
+      mockCtx
+    );
+    assert.equal(okPost.status, 204);
+    assert.equal(okPost.headers.get("Access-Control-Allow-Origin"), "https://wojcieh.net");
+    await Promise.all(pending.splice(0));
+    assert.equal(batchCalls, 1);
+
+    const notFound = await almanacWorker.fetch(
+      new Request("https://almanac.example/other", { method: "GET" }),
+      mockEnv,
+      mockCtx
+    );
+    assert.equal(notFound.status, 404);
+
+    const badSite = await almanacWorker.fetch(
+      new Request("https://almanac.example/api/winter-almanac?site=evil.example", { method: "GET" }),
+      mockEnv,
+      mockCtx
+    );
+    assert.equal(badSite.status, 400);
+
+    batchCalls = 0;
+    const get1 = await almanacWorker.fetch(
+      new Request("https://almanac.example/api/winter-almanac?site=wojcieh.net&cb=111", {
+        method: "GET",
+        headers: { Origin: "https://wojcieh.net" },
+      }),
+      mockEnv,
+      mockCtx
+    );
+    assert.equal(get1.status, 200);
+    assert.equal(get1.headers.get("Access-Control-Allow-Origin"), "https://wojcieh.net");
+    await Promise.all(pending.splice(0));
+    assert.equal(batchCalls, 1);
+    assert.equal(cacheStore.has("https://almanac.example/api/winter-almanac?site=wojcieh.net"), true);
+
+    const get2 = await almanacWorker.fetch(
+      new Request("https://almanac.example/api/winter-almanac?site=wojcieh.net&cb=999", {
+        method: "GET",
+        headers: { Origin: "https://evil.example" },
+      }),
+      mockEnv,
+      mockCtx
+    );
+    assert.equal(get2.status, 200);
+    assert.equal(get2.headers.get("Access-Control-Allow-Origin"), null);
+    assert.equal(batchCalls, 1);
+
+    cacheStore.clear();
+    shouldFailDb = true;
+    const dbErr = await almanacWorker.fetch(
+      new Request("https://almanac.example/api/winter-almanac", { method: "GET" }),
+      mockEnv,
+      mockCtx
+    );
+    assert.equal(dbErr.status, 503);
+  } finally {
+    if (origCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = origCaches;
+  }
 });

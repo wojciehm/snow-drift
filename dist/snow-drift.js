@@ -37,7 +37,7 @@ var MODE_CONFIGS = {
   }
 };
 function modeConfig(mode) {
-  return MODE_CONFIGS[mode] || MODE_CONFIGS.normal;
+  return Object.hasOwn(MODE_CONFIGS, mode) ? MODE_CONFIGS[mode] : MODE_CONFIGS.normal;
 }
 function parseBorderRadiusPx(rawValue, referenceSize) {
   if (!rawValue || typeof rawValue !== "string") return 0;
@@ -354,7 +354,7 @@ var GIFT_PALETTES = [
 function parseSantaSpeed(val, fallback = 1) {
   if (val === null || val === void 0 || val === "") return fallback;
   const clean = String(val).trim().toLowerCase();
-  if (SANTA_SPEED_PRESETS[clean] !== void 0) {
+  if (Object.hasOwn(SANTA_SPEED_PRESETS, clean)) {
     return SANTA_SPEED_PRESETS[clean];
   }
   const n = parseFloat(clean);
@@ -364,7 +364,7 @@ function parseSantaSpeed(val, fallback = 1) {
 function parseSantaInterval(val, fallback = 24) {
   if (val === null || val === void 0 || val === "") return fallback;
   const clean = String(val).trim().toLowerCase();
-  if (SANTA_INTERVAL_PRESETS[clean] !== void 0) {
+  if (Object.hasOwn(SANTA_INTERVAL_PRESETS, clean)) {
     return SANTA_INTERVAL_PRESETS[clean];
   }
   const n = parseFloat(clean);
@@ -1030,6 +1030,8 @@ function drawSantaGifts(ctx, giftList, isDark) {
     ctx.lineWidth = 1.55;
     ctx.beginPath();
     ctx.ellipse(-sz * 0.2, -half - 2.3, sz * 0.2, sz * 0.13, -0.35, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
     ctx.ellipse(sz * 0.2, -half - 2.3, sz * 0.2, sz * 0.13, 0.35, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
@@ -1586,8 +1588,31 @@ function shatterIciclesNear(surfaces, x, y, radius, shards) {
   }
   return broken;
 }
+var PUFF_SPRITES = /* @__PURE__ */ new Map();
+function getRadialPuffSprite(rgb) {
+  if (typeof document === "undefined") return null;
+  let c = PUFF_SPRITES.get(rgb);
+  if (c) return c;
+  const S = 64;
+  const half = S * 0.5;
+  c = document.createElement("canvas");
+  c.width = S;
+  c.height = S;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const grad = g.createRadialGradient(half, half, 1, half, half, half);
+  grad.addColorStop(0, `rgba(${rgb}, 1)`);
+  grad.addColorStop(1, `rgba(${rgb}, 0)`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, S, S);
+  PUFF_SPRITES.set(rgb, c);
+  return c;
+}
 function drawIceAndSteam(ctx, surfaces, shards, drips, steam, iciclesOn, isDark) {
   if (iciclesOn) {
+    ctx.fillStyle = isDark ? "rgba(206, 236, 254, 0.82)" : "rgba(148, 198, 240, 0.86)";
+    ctx.strokeStyle = isDark ? "rgba(255, 255, 255, 0.65)" : "rgba(255, 255, 255, 0.85)";
+    ctx.lineWidth = 0.8;
     for (let s = 0; s < surfaces.length; s++) {
       const surf = surfaces[s];
       if (surf.shape === "text" || surf.shape === "circle") continue;
@@ -1599,24 +1624,12 @@ function drawIceAndSteam(ctx, surfaces, shards, drips, steam, iciclesOn, isDark)
         if (ic.len < 2.2) continue;
         const ix = surf.left + surf.width * ic.frac;
         const hw = ic.width;
-        const grad = ctx.createLinearGradient(ix, baseY, ix, baseY + ic.len);
-        if (isDark) {
-          grad.addColorStop(0, "rgba(224, 242, 254, 0.88)");
-          grad.addColorStop(0.55, "rgba(186, 230, 253, 0.68)");
-          grad.addColorStop(1, "rgba(240, 249, 255, 0.95)");
-        } else {
-          grad.addColorStop(0, "rgba(125, 182, 232, 0.85)");
-          grad.addColorStop(1, "rgba(186, 222, 252, 0.92)");
-        }
-        ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.moveTo(ix - hw, baseY);
         ctx.quadraticCurveTo(ix - hw * 0.45, baseY + ic.len * 0.6, ix, baseY + ic.len);
         ctx.quadraticCurveTo(ix + hw * 0.45, baseY + ic.len * 0.6, ix + hw, baseY);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = isDark ? "rgba(255, 255, 255, 0.65)" : "rgba(255, 255, 255, 0.85)";
-        ctx.lineWidth = 0.8;
         ctx.beginPath();
         ctx.moveTo(ix - hw * 0.5, baseY + 1);
         ctx.lineTo(ix - 0.3, baseY + ic.len * 0.82);
@@ -1648,16 +1661,26 @@ function drawIceAndSteam(ctx, surfaces, shards, drips, steam, iciclesOn, isDark)
     ctx.fill();
     ctx.restore();
   }
-  for (let i = 0; i < steam.length; i++) {
-    const st = steam[i];
-    const grad = ctx.createRadialGradient(st.x, st.y, 0.5, st.x, st.y, st.r);
+  if (steam.length > 0) {
     const col = isDark ? "226, 238, 250" : "148, 172, 198";
-    grad.addColorStop(0, `rgba(${col}, ${st.alpha.toFixed(3)})`);
-    grad.addColorStop(1, `rgba(${col}, 0)`);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
-    ctx.fill();
+    const sprite = getRadialPuffSprite(col);
+    if (sprite) {
+      ctx.save();
+      for (let i = 0; i < steam.length; i++) {
+        const st = steam[i];
+        ctx.globalAlpha = Math.max(0, st.alpha);
+        ctx.drawImage(sprite, st.x - st.r, st.y - st.r, st.r * 2, st.r * 2);
+      }
+      ctx.restore();
+    } else {
+      for (let i = 0; i < steam.length; i++) {
+        const st = steam[i];
+        ctx.fillStyle = `rgba(${col}, ${(st.alpha * 0.5).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 }
 
@@ -2070,6 +2093,7 @@ var SNOWBALL_GRAV = 0.36;
 var SnowballManager = class {
   constructor() {
     this.packing = null;
+    this.dragged = false;
     this.balls = [];
     this.splats = [];
   }
@@ -2110,6 +2134,7 @@ var SnowballManager = class {
       curY: clientY,
       radius: 8
     };
+    this.dragged = false;
     return true;
   }
   movePack(clientX, clientY) {
@@ -2117,7 +2142,14 @@ var SnowballManager = class {
     this.packing.curX = clientX;
     this.packing.curY = clientY;
     this.packing.radius = Math.min(12.5, this.packing.radius + 0.15);
-    return Math.hypot(clientX - this.packing.startX, clientY - this.packing.startY) > 5;
+    if (Math.hypot(clientX - this.packing.startX, clientY - this.packing.startY) > 5) {
+      this.dragged = true;
+    }
+    return this.dragged;
+  }
+  cancelPack() {
+    this.packing = null;
+    this.dragged = false;
   }
   _computeBallistics(sx, sy, tx, ty) {
     const dist = Math.hypot(tx - sx, ty - sy);
@@ -2130,6 +2162,7 @@ var SnowballManager = class {
     if (!this.packing) return null;
     const p = this.packing;
     this.packing = null;
+    this.dragged = false;
     const dist = Math.hypot(p.curX - p.startX, p.curY - p.startY);
     let sx = p.startX;
     let sy = p.startY;
@@ -2727,7 +2760,10 @@ var ChimneyManager = class {
   }
   scan(enabled, customSelector, surfaces, viewportW, viewportH) {
     this.chimneys = [];
-    if (!enabled || typeof document === "undefined") return;
+    if (!enabled || typeof document === "undefined") {
+      this._autoEls.length = 0;
+      return;
+    }
     const selectors = ["[data-snow-chimney]"];
     if (customSelector && customSelector.trim()) selectors.push(customSelector.trim());
     let nodes = [];
@@ -2765,6 +2801,7 @@ var ChimneyManager = class {
       this._autoEls = kept;
       return;
     }
+    this._autoEls.length = 0;
     for (let i = 0; i < nodes.length && this.chimneys.length < 8; i++) {
       const el = nodes[i];
       if (el.offsetParent === null) {
@@ -2815,16 +2852,26 @@ var ChimneyManager = class {
     }
   }
   draw(ctx, enabled, isDark) {
-    for (let i = 0; i < this.smoke.length; i++) {
-      const p = this.smoke[i];
+    if (this.smoke.length > 0) {
       const col = isDark ? "203, 213, 225" : "100, 116, 139";
-      const grad = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, p.r);
-      grad.addColorStop(0, `rgba(${col}, ${p.alpha.toFixed(3)})`);
-      grad.addColorStop(1, `rgba(${col}, 0)`);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fill();
+      const sprite = getRadialPuffSprite(col);
+      if (sprite) {
+        ctx.save();
+        for (let i = 0; i < this.smoke.length; i++) {
+          const p = this.smoke[i];
+          ctx.globalAlpha = Math.max(0, p.alpha);
+          ctx.drawImage(sprite, p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+        }
+        ctx.restore();
+      } else {
+        for (let i = 0; i < this.smoke.length; i++) {
+          const p = this.smoke[i];
+          ctx.fillStyle = `rgba(${col}, ${(p.alpha * 0.5).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
     if (!enabled) return;
     for (let i = 0; i < this.chimneys.length; i++) {
@@ -3057,6 +3104,11 @@ var WinterAudioSynth = class {
       }
       this.ctx = null;
     }
+    this.noiseBuf = null;
+    this.windGain = null;
+    this.windFilter = null;
+    this.lastCrunchTime = 0;
+    this.lastChirpTime = 0;
   }
 };
 
@@ -3189,6 +3241,8 @@ var WebGLStormRenderer = class {
     this.canvas = null;
     this.gl = null;
     this.prog = null;
+    this.vs = null;
+    this.fs = null;
     this.buf = null;
     this.data = null;
     this.vel = null;
@@ -3197,6 +3251,11 @@ var WebGLStormRenderer = class {
     this.w = 0;
     this.h = 0;
     this.time = 0;
+    this._onContextLost = (e) => {
+      e.preventDefault();
+      this.supported = false;
+      if (this.canvas) this.canvas.style.display = "none";
+    };
   }
   mount(shadowRoot, beforeNode) {
     if (this.canvas || typeof document === "undefined") return;
@@ -3204,6 +3263,7 @@ var WebGLStormRenderer = class {
     c.setAttribute("part", "webgl-canvas");
     c.setAttribute("aria-hidden", "true");
     c.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;pointer-events:none;z-index:var(--snow-drift-z,9990);display:none;";
+    c.addEventListener("webglcontextlost", this._onContextLost);
     shadowRoot.insertBefore(c, beforeNode || null);
     this.canvas = c;
     const gl = c.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false }) || c.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false });
@@ -3259,14 +3319,25 @@ var WebGLStormRenderer = class {
     };
     const vs = compile(gl.VERTEX_SHADER, vsSrc);
     const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
-    if (!vs || !fs) return;
+    if (!vs || !fs) {
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
+      return;
+    }
     const prog = gl.createProgram();
     gl.attachShader(prog, vs);
     gl.attachShader(prog, fs);
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      gl.deleteProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      return;
+    }
     this.gl = gl;
     this.prog = prog;
+    this.vs = vs;
+    this.fs = fs;
     this.buf = gl.createBuffer();
     this.locFlake = gl.getAttribLocation(prog, "a_flake");
     this.locRes = gl.getUniformLocation(prog, "u_res");
@@ -3342,6 +3413,11 @@ var WebGLStormRenderer = class {
       this.data[o + 1] = y;
     }
     const gl = this.gl;
+    if (!gl || gl.isContextLost && gl.isContextLost()) {
+      this.supported = false;
+      this.canvas.style.display = "none";
+      return false;
+    }
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
@@ -3365,6 +3441,32 @@ var WebGLStormRenderer = class {
     gl.vertexAttribPointer(this.locFlake, 4, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.POINTS, 0, activeCount);
     return true;
+  }
+  destroy() {
+    if (this.canvas) {
+      this.canvas.removeEventListener("webglcontextlost", this._onContextLost);
+    }
+    if (this.gl) {
+      const gl = this.gl;
+      if (this.buf) gl.deleteBuffer(this.buf);
+      if (this.prog) gl.deleteProgram(this.prog);
+      if (this.vs) gl.deleteShader(this.vs);
+      if (this.fs) gl.deleteShader(this.fs);
+      const loseExt = gl.getExtension("WEBGL_lose_context");
+      if (loseExt) loseExt.loseContext();
+    }
+    if (this.canvas && this.canvas.parentNode) {
+      this.canvas.parentNode.removeChild(this.canvas);
+    }
+    this.canvas = null;
+    this.gl = null;
+    this.prog = null;
+    this.vs = null;
+    this.fs = null;
+    this.buf = null;
+    this.data = null;
+    this.vel = null;
+    this.supported = false;
   }
 };
 function drawPhysicsXRay(ctx, info) {
@@ -3780,9 +3882,9 @@ function normalizeLangCode(raw) {
   if (!raw || typeof raw !== "string") return "";
   const clean = raw.trim().toLowerCase();
   if (!clean || clean === "auto") return "";
-  if (LOCALES[clean]) return clean;
+  if (Object.hasOwn(LOCALES, clean)) return clean;
   const primary = clean.split(/[-_]/)[0];
-  if (LOCALES[primary]) return primary;
+  if (Object.hasOwn(LOCALES, primary)) return primary;
   return "";
 }
 function registerLocale(code, dict) {
@@ -3790,8 +3892,10 @@ function registerLocale(code, dict) {
     return false;
   }
   const key = code.trim().toLowerCase().split(/[-_]/)[0];
-  if (!key) return false;
-  const base = LOCALES.en;
+  if (!key || key === "__proto__" || key === "constructor" || key === "prototype") {
+    return false;
+  }
+  const base = Object.hasOwn(LOCALES, key) ? LOCALES[key] : LOCALES.en;
   LOCALES[key] = {
     ...base,
     ...dict,
@@ -3825,7 +3929,8 @@ function resolveSnowLang({ savedLang, attrLang, docLang, navLang } = {}) {
   return "en";
 }
 function getLocaleDict(lang) {
-  return LOCALES[normalizeLangCode(lang)] || LOCALES.en;
+  const norm = normalizeLangCode(lang);
+  return norm && Object.hasOwn(LOCALES, norm) ? LOCALES[norm] : LOCALES.en;
 }
 function formatChipLabel(lang, chipKey, val) {
   const dict = getLocaleDict(lang);
@@ -4067,7 +4172,7 @@ var RadialWheelController = class {
       const dotPos = polarToCartesian(cx, cy, 121, mid);
       svgPaths += `
         <g data-sector-group="${sec.id}">
-          <path class="sd-sector" data-sector="${sec.id}" tabindex="0" role="button" aria-label="${sec.label} effects" d="${d}"></path>
+          <path class="sd-sector" data-sector="${sec.id}" tabindex="0" role="button" aria-pressed="false" aria-label="${sec.label} effects" d="${d}"></path>
           <text class="sd-sector-icon" x="${iconPos.x.toFixed(1)}" y="${iconPos.y.toFixed(1)}">${sec.icon}</text>
           <text class="sd-sector-label" data-sector-label="${sec.id}" x="${labelPos.x.toFixed(1)}" y="${labelPos.y.toFixed(1)}">${sec.label}</text>
           <circle class="sd-sector-dot" data-dot="${sec.id}" cx="${dotPos.x.toFixed(1)}" cy="${dotPos.y.toFixed(1)}" r="3"></circle>
@@ -4244,6 +4349,13 @@ var RadialWheelController = class {
     this._lockedLeft = null;
     this._lockedTop = null;
     this.selectSector(this.selectedSector, true);
+    const focusTarget = this.sectorEls.get(this.selectedSector) || this.hubBtnEl;
+    if (focusTarget && typeof focusTarget.focus === "function") {
+      try {
+        focusTarget.focus({ preventScroll: true });
+      } catch (_) {
+      }
+    }
   }
   reposition(forceAnchorRecalc = false) {
     if (forceAnchorRecalc) {
@@ -4304,7 +4416,11 @@ var RadialWheelController = class {
   }
   close() {
     if (!this.overlay) return;
+    const wasOpen = this.isOpen;
+    const anchor = this._anchorEl;
+    const fromDock = this.openedFromDock;
     this.isOpen = false;
+    this._anchorEl = null;
     this.overlay.setAttribute("data-open", "false");
     if (typeof this.overlay.hidePopover === "function") {
       try {
@@ -4313,9 +4429,19 @@ var RadialWheelController = class {
       }
     }
     window.removeEventListener("keydown", this._onKeyDown, true);
+    if (wasOpen && anchor && anchor.isConnected) {
+      const target = (fromDock && typeof anchor.querySelector === "function" ? anchor.querySelector(".sd-wheel-trigger") : null) || anchor;
+      if (target && typeof target.focus === "function") {
+        try {
+          target.focus({ preventScroll: true });
+        } catch (_) {
+        }
+      }
+    }
   }
   destroy() {
     window.removeEventListener("keydown", this._onKeyDown, true);
+    this._anchorEl = null;
   }
   applyPreset(preset) {
     if (!["minimal", "cozy", "wonderland", "arctic"].includes(preset)) return;
@@ -4376,48 +4502,20 @@ var RadialWheelController = class {
   selectSector(id, forceReposition = false) {
     this.selectedSector = id;
     for (const [secId, el] of this.sectorEls.entries()) {
-      el.setAttribute("data-selected", String(secId === id));
+      const selected = secId === id;
+      el.setAttribute("data-selected", String(selected));
+      el.setAttribute("aria-pressed", String(selected));
     }
     this.syncUI(forceReposition);
-  }
-  _isFlagOn(attr, defaultOn = false) {
-    if (!this.host.hasAttribute(attr)) return defaultOn;
-    const raw = this.host.getAttribute(attr);
-    if (raw === null) return defaultOn;
-    const v = raw.trim().toLowerCase();
-    if (v === "false" || v === "0" || v === "off" || v === "no") return false;
-    return true;
-  }
-  _normalizedThaw() {
-    if (!this.host.hasAttribute("thaw")) return "off";
-    const raw = (this.host.getAttribute("thaw") ?? "").trim().toLowerCase();
-    if (raw === "cursor") return "cursor";
-    if (raw === "" || raw === "ambient" || raw === "on" || raw === "true" || raw === "1" || raw === "yes") {
-      return "ambient";
-    }
-    return "off";
-  }
-  _isLightsOn() {
-    if (this.host.hasAttribute("lights")) return this._isFlagOn("lights");
-    return this.host.hasAttribute("light-sources") && Boolean((this.host.getAttribute("light-sources") || "").trim());
-  }
-  _isXrayOn() {
-    if (this.host.hasAttribute("xray") && !this._isFlagOn("xray")) {
-      return this._isFlagOn("debug");
-    }
-    return this._isFlagOn("xray") || this._isFlagOn("debug");
-  }
-  _isGyroOrHapticsOn() {
-    return this._isFlagOn("gyro") || this._isFlagOn("haptics");
   }
   _wakeIfPaused() {
     if (!this.host.active && typeof this.host.wakeFromWheel === "function") {
       this.host.wakeFromWheel();
     }
   }
-  _toggleAttr(attr, defaultOn = false) {
+  _toggleAttr(attr, currentOn) {
     this._activePreset = null;
-    const next = !this._isFlagOn(attr, defaultOn);
+    const next = !currentOn;
     if (next) this._wakeIfPaused();
     this.host.setAttribute(attr, String(next));
   }
@@ -4517,12 +4615,12 @@ var RadialWheelController = class {
     }
     const dotState = {
       snow: h.active,
-      ice: this._isFlagOn("icicles") || this._isFlagOn("cornices") || this._isFlagOn("crust") || this._isFlagOn("css-vars"),
-      thaw: this._normalizedThaw() !== "off",
-      sky: this._isFlagOn("frost") || this._isFlagOn("aurora") || this._isLightsOn() || this._isFlagOn("almanac"),
-      santa: this._isFlagOn("santa") || this._isFlagOn("chimneys"),
-      world: this._isFlagOn("snowballs") || this._isFlagOn("birds") || this._isFlagOn("chimneys"),
-      lab: this._isFlagOn("audio") || this._isXrayOn() || this._isGyroOrHapticsOn()
+      ice: h._iciclesEnabled || h._cornicesEnabled || h._crustEnabled || h._cssVarsEnabled,
+      thaw: h._thawMode !== "off",
+      sky: h._frostEnabled || h._auroraEnabled || h._lightsEnabled || h._almanacEnabled,
+      santa: h._santaMode !== "off" || h._chimneysEnabled,
+      world: h._snowballsEnabled || h._birdsEnabled || h._chimneysEnabled,
+      lab: h._audioEnabled || h._xrayEnabled || h._gyroEnabled || h._hapticsEnabled
     };
     for (const [k, on] of Object.entries(dotState)) {
       const dot = this.dotEls.get(k);
@@ -4546,62 +4644,62 @@ var RadialWheelController = class {
       this.trayTitleEl.textContent = dict.trayTitles[sec] || "";
     }
     if (sec === "snow") {
-      const fStyle = (h.getAttribute("flake-style") || "mixed").trim().toLowerCase();
+      const fStyle = h._flakeStyle;
       add(
         "flakes",
         formatChipLabel(lang, "flakes", dict.flakeVals[fStyle] || fStyle),
         true,
         () => this._cycleAttr("flake-style", ["mixed", "crystals", "soft", "dots"], "mixed")
       );
-      const rend = (h.getAttribute("renderer") || "2d").trim().toLowerCase();
-      add("webgl", dict.chips.webgl, rend === "webgl", () => {
+      const webglOn = h._webglRequested;
+      add("webgl", dict.chips.webgl, webglOn, () => {
         this._activePreset = null;
-        const next = rend === "webgl" ? "2d" : "webgl";
+        const next = webglOn ? "2d" : "webgl";
         if (next === "webgl") this._wakeIfPaused();
         h.setAttribute("renderer", next);
       });
       add(
         "parallax",
         dict.chips.parallax,
-        this._isFlagOn("parallax"),
-        () => this._toggleAttr("parallax")
+        h._parallaxEnabled,
+        () => this._toggleAttr("parallax", h._parallaxEnabled)
       );
       add(
         "persist",
         dict.chips.persist,
-        this._isFlagOn("persist"),
-        () => this._toggleAttr("persist")
+        h._persistEnabled,
+        () => this._toggleAttr("persist", h._persistEnabled)
       );
     } else if (sec === "ice") {
       add(
         "icicles",
         dict.chips.icicles,
-        this._isFlagOn("icicles"),
-        () => this._toggleAttr("icicles")
+        h._iciclesEnabled,
+        () => this._toggleAttr("icicles", h._iciclesEnabled)
       );
       add(
         "cornices",
         dict.chips.cornices,
-        this._isFlagOn("cornices"),
-        () => this._toggleAttr("cornices")
+        h._cornicesEnabled,
+        () => this._toggleAttr("cornices", h._cornicesEnabled)
       );
       add(
         "crust",
         dict.chips.crust,
-        this._isFlagOn("crust"),
-        () => this._toggleAttr("crust")
+        h._crustEnabled,
+        () => this._toggleAttr("crust", h._crustEnabled)
       );
       add(
         "scroll",
         dict.chips.scroll,
-        this._isFlagOn("scroll-physics", true),
-        () => this._toggleAttr("scroll-physics", true)
+        h._scrollPhysicsEnabled,
+        () => this._toggleAttr("scroll-physics", h._scrollPhysicsEnabled)
       );
       add(
         "css-vars",
         dict.chips["css-vars"],
-        this._isFlagOn("css-vars"),
-        () => this._toggleAttr("css-vars")
+        h._cssVarsEnabled,
+        () => this._toggleAttr("css-vars", h._cssVarsEnabled)
       );
       const cap = (h.getAttribute("max-floor-height") || "50vh").trim();
       add(
@@ -4615,7 +4713,7 @@ var RadialWheelController = class {
         )
       );
     } else if (sec === "thaw") {
-      const cur = this._normalizedThaw();
+      const cur = h._thawMode;
       add("thaw-off", dict.chips["thaw-off"], cur === "off", () => {
         this._activePreset = null;
         h.setAttribute("thaw", "off");
@@ -4637,16 +4735,16 @@ var RadialWheelController = class {
       add(
         "frost",
         dict.chips.frost,
-        this._isFlagOn("frost"),
-        () => this._toggleAttr("frost")
+        h._frostEnabled,
+        () => this._toggleAttr("frost", h._frostEnabled)
       );
       add(
         "aurora",
         dict.chips.aurora,
-        this._isFlagOn("aurora"),
-        () => this._toggleAttr("aurora")
+        h._auroraEnabled,
+        () => this._toggleAttr("aurora", h._auroraEnabled)
       );
-      const lightsOn = this._isLightsOn();
+      const lightsOn = h._lightsEnabled;
       add("lights", dict.chips.lights, lightsOn, () => {
         this._activePreset = null;
         const next = !lightsOn;
@@ -4656,13 +4754,13 @@ var RadialWheelController = class {
       add(
         "almanac",
         dict.chips.almanac,
-        this._isFlagOn("almanac"),
-        () => this._toggleAttr("almanac")
+        h._almanacEnabled,
+        () => this._toggleAttr("almanac", h._almanacEnabled)
       );
     } else if (sec === "santa") {
-      const sOn = this._isFlagOn("santa");
+      const sOn = h._santaMode !== "off";
       const rawSanta = (h.getAttribute("santa") || "").trim();
-      if (sOn && rawSanta && !["off", "false", "0", "no"].includes(rawSanta.toLowerCase())) {
+      if (sOn && rawSanta) {
         this._lastSantaVal = rawSanta;
       }
       add("auto-sleigh", dict.chips["auto-sleigh"], sOn, () => {
@@ -4714,10 +4812,10 @@ var RadialWheelController = class {
         true,
         () => this._cycleSantaTeam()
       );
-      const chimOn = this._isFlagOn("chimneys");
-      const rawChim = (h.getAttribute("chimneys") || "").trim();
-      if (chimOn && rawChim && !["true", "1", "yes", "on", "false", "0", "off", "no"].includes(rawChim.toLowerCase())) {
-        this._lastChimneysVal = rawChim;
+      const chimOn = h._chimneysEnabled;
+      const chimSel = h._chimneysSelector;
+      if (chimOn && chimSel) {
+        this._lastChimneysVal = chimSel;
       }
       add("chimneys", dict.chips.chimneys, chimOn, () => {
         this._activePreset = null;
@@ -4732,14 +4830,14 @@ var RadialWheelController = class {
       add(
         "snowballs",
         dict.chips.snowballs,
-        this._isFlagOn("snowballs"),
-        () => this._toggleAttr("snowballs")
+        h._snowballsEnabled,
+        () => this._toggleAttr("snowballs", h._snowballsEnabled)
       );
       add(
         "birds",
         dict.chips.birds,
-        this._isFlagOn("birds"),
-        () => this._toggleAttr("birds")
+        h._birdsEnabled,
+        () => this._toggleAttr("birds", h._birdsEnabled)
       );
       add("pack-snow", dict.chips["pack-snow"], false, () => {
         this._wakeIfPaused();
@@ -4757,10 +4855,10 @@ var RadialWheelController = class {
       add(
         "audio",
         dict.chips.audio,
-        this._isFlagOn("audio"),
-        () => this._toggleAttr("audio")
+        h._audioEnabled,
+        () => this._toggleAttr("audio", h._audioEnabled)
       );
-      const gyroOn = this._isGyroOrHapticsOn();
+      const gyroOn = h._gyroEnabled || h._hapticsEnabled;
       add("gyro", dict.chips.gyro, gyroOn, () => {
         this._activePreset = null;
         const next = !gyroOn;
@@ -4776,7 +4874,7 @@ var RadialWheelController = class {
         }
         this.syncUI();
       });
-      const xrayOn = this._isXrayOn();
+      const xrayOn = h._xrayEnabled;
       add("xray", dict.chips.xray, xrayOn, () => {
         this._activePreset = null;
         const next = !xrayOn;
@@ -4857,6 +4955,14 @@ function parseNumAttr(val, fallback, min, max) {
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
 }
+function safeStorage(kind) {
+  try {
+    const s = typeof window !== "undefined" ? window[kind] : void 0;
+    return s && typeof s.getItem === "function" ? s : null;
+  } catch (_) {
+    return null;
+  }
+}
 var __colorProbeCtx = null;
 function parseRgbLuminance(cssColor) {
   if (!cssColor) return null;
@@ -4911,6 +5017,7 @@ function parseRgbLuminance(cssColor) {
       }
       if (__colorProbeCtx) {
         __colorProbeCtx.clearRect(0, 0, 1, 1);
+        __colorProbeCtx.fillStyle = "rgba(0, 0, 0, 0)";
         __colorProbeCtx.fillStyle = raw;
         __colorProbeCtx.fillRect(0, 0, 1, 1);
         const px = __colorProbeCtx.getImageData(0, 0, 1, 1).data;
@@ -5010,6 +5117,7 @@ var SnowDriftElement = class extends BaseElement {
     this._h = 0;
     this._bottomBins = new Float32Array(0);
     this._visibleSurfaces = [];
+    this._controlRects = [];
     this._trackedElements = /* @__PURE__ */ new Set();
     this._flakes = [];
     this._chunks = [];
@@ -5085,6 +5193,7 @@ var SnowDriftElement = class extends BaseElement {
     this._onPointerMove = this._handlePointerMove.bind(this);
     this._onPointerDown = this._handlePointerDown.bind(this);
     this._onPointerUp = this._handlePointerUp.bind(this);
+    this._onPointerCancel = this._cancelSnowballPack.bind(this);
     this._onResize = this._handleResize.bind(this);
     this._onVisibility = this._handleVisibility.bind(this);
     this._onPageHide = this._handlePageHide.bind(this);
@@ -5096,6 +5205,7 @@ var SnowDriftElement = class extends BaseElement {
     this._onDocContextMenu = this._handleDocContextMenu.bind(this);
     this._tickBound = this._tick.bind(this);
     this._lastGiftTap = null;
+    this._lastShakeAt = 0;
     this._renderShadowDOM();
   }
   _renderShadowDOM() {
@@ -5107,7 +5217,6 @@ var SnowDriftElement = class extends BaseElement {
     this._builtinLabel = this._shadow.querySelector(".sd-label");
     this._wheelBtn = this._shadow.querySelector(".sd-wheel-trigger");
     this._parallax.mount(this._shadow);
-    this._webgl.mount(this._shadow, this._canvas);
     this._radial = new RadialWheelController(this, this._shadow);
     if (this._builtinBtn) {
       this._builtinBtn.addEventListener("click", () => this.cycleMode());
@@ -5128,9 +5237,10 @@ var SnowDriftElement = class extends BaseElement {
   connectedCallback() {
     if (typeof window === "undefined" || !this._ctx) return;
     this._connected = true;
-    if (!this.hasAttribute("persist") && typeof sessionStorage !== "undefined") {
+    const ss = safeStorage("sessionStorage");
+    if (!this.hasAttribute("persist") && ss) {
       try {
-        if (sessionStorage.getItem(PERSIST_PREF_KEY) === "true") {
+        if (ss.getItem(PERSIST_PREF_KEY) === "true") {
           this._syncingPersistAttr = true;
           this.setAttribute("persist", "true");
           this._syncingPersistAttr = false;
@@ -5144,7 +5254,7 @@ var SnowDriftElement = class extends BaseElement {
     this._resolveInitialMode();
     this._updateThemeState(true);
     this._syncToggleAttributes();
-    this._audio.setEnabled(this._audioEnabled);
+    this._audio.setEnabled(this.active && this._audioEnabled);
     this._syncGyroListeners();
     if (this._radial) {
       this._radial.rebindIfConnected();
@@ -5153,7 +5263,7 @@ var SnowDriftElement = class extends BaseElement {
     window.addEventListener("pointermove", this._onPointerMove, { passive: true });
     window.addEventListener("pointerdown", this._onPointerDown, { passive: true });
     window.addEventListener("pointerup", this._onPointerUp, { passive: true });
-    window.addEventListener("pointercancel", this._onPointerUp, { passive: true });
+    window.addEventListener("pointercancel", this._onPointerCancel, { passive: true });
     window.addEventListener("resize", this._onResize, { passive: true });
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", this._onResize, { passive: true });
@@ -5241,7 +5351,7 @@ var SnowDriftElement = class extends BaseElement {
     window.removeEventListener("pointermove", this._onPointerMove);
     window.removeEventListener("pointerdown", this._onPointerDown);
     window.removeEventListener("pointerup", this._onPointerUp);
-    window.removeEventListener("pointercancel", this._onPointerUp);
+    window.removeEventListener("pointercancel", this._onPointerCancel);
     window.removeEventListener("resize", this._onResize);
     if (window.visualViewport) {
       window.visualViewport.removeEventListener("resize", this._onResize);
@@ -5257,9 +5367,13 @@ var SnowDriftElement = class extends BaseElement {
       this._themeObserver.disconnect();
       this._themeObserver = null;
     }
-    if (this._radial) this._radial.destroy();
-    this._audio.destroy();
+    this._cancelSnowballPack();
     this._clearCssVars();
+    this._trackedElements.clear();
+    this._controlRects = [];
+    if (this._radial) this._radial.destroy();
+    this._webgl.destroy();
+    this._audio.destroy();
   }
   attributeChangedCallback(name, oldVal, newVal) {
     if (oldVal === newVal || !this._connected) return;
@@ -5290,6 +5404,7 @@ var SnowDriftElement = class extends BaseElement {
         break;
       case "toggle-selector":
         this._syncToggleAttributes();
+        this._refreshControlRects();
         break;
       case "lang":
         if (!this._syncingLangAttr) {
@@ -5300,16 +5415,18 @@ var SnowDriftElement = class extends BaseElement {
       case "theme":
         this._updateThemeState(true);
         break;
-      case "persist":
-        if (!this._syncingPersistAttr && typeof sessionStorage !== "undefined") {
+      case "persist": {
+        const ss = safeStorage("sessionStorage");
+        if (!this._syncingPersistAttr && ss) {
           try {
             const on = this._persistEnabled;
-            sessionStorage.setItem(PERSIST_PREF_KEY, String(on));
-            if (!on) sessionStorage.removeItem(PERSIST_SESSION_KEY);
+            ss.setItem(PERSIST_PREF_KEY, String(on));
+            if (!on) ss.removeItem(PERSIST_SESSION_KEY);
           } catch (_) {
           }
         }
         break;
+      }
       case "surfaces":
       case "text-surfaces":
         this.refresh();
@@ -5359,7 +5476,10 @@ var SnowDriftElement = class extends BaseElement {
         }
         break;
       case "audio":
-        this._audio.setEnabled(this._audioEnabled);
+        this._audio.setEnabled(this.active && this._audioEnabled);
+        break;
+      case "snowballs":
+        if (!this._snowballsEnabled) this._cancelSnowballPack();
         break;
       case "gyro":
         this._syncGyroListeners();
@@ -5379,7 +5499,9 @@ var SnowDriftElement = class extends BaseElement {
         }
         break;
       case "renderer":
-        if (this._w > 0) this._webgl.resize(this._w, this._h);
+        if (!this._ensureWebGL() && this._webglRequested && this._w > 0) {
+          this._webgl.resize(this._w, this._h);
+        }
         break;
       case "parallax":
         if (this._w > 0) this._parallax.resize(this._w, this._h);
@@ -5415,13 +5537,14 @@ var SnowDriftElement = class extends BaseElement {
     const raw = String(nextLang || "auto").trim().toLowerCase();
     this._userLang = "";
     const key = this._storageKey;
-    if (key && typeof localStorage !== "undefined") {
+    const ls = key ? safeStorage("localStorage") : null;
+    if (ls) {
       try {
         if (raw === "auto" || !raw) {
-          localStorage.removeItem(`${key}-lang`);
+          ls.removeItem(`${key}-lang`);
         } else {
           const norm = normalizeLangCode(raw);
-          if (norm) localStorage.setItem(`${key}-lang`, norm);
+          if (norm) ls.setItem(`${key}-lang`, norm);
         }
       } catch (_) {
       }
@@ -5438,9 +5561,10 @@ var SnowDriftElement = class extends BaseElement {
     const next = SUPPORTED_LANGS[(idx + 1) % SUPPORTED_LANGS.length] || "en";
     this._userLang = next;
     const key = this._storageKey;
-    if (key && typeof localStorage !== "undefined") {
+    const ls = key ? safeStorage("localStorage") : null;
+    if (ls) {
       try {
-        localStorage.setItem(`${key}-lang`, next);
+        ls.setItem(`${key}-lang`, next);
       } catch (_) {
       }
     }
@@ -5594,12 +5718,14 @@ var SnowDriftElement = class extends BaseElement {
   clearDrifts() {
     this._didPreseed = true;
     this._didRestorePersist = true;
-    if (typeof sessionStorage !== "undefined") {
+    const ss = safeStorage("sessionStorage");
+    if (ss) {
       try {
-        sessionStorage.removeItem(PERSIST_SESSION_KEY);
+        ss.removeItem(PERSIST_SESSION_KEY);
       } catch (_) {
       }
     }
+    this._cancelSnowballPack();
     this._bottomBins.fill(0);
     this._chunks.length = 0;
     this._santaDust.length = 0;
@@ -5649,7 +5775,10 @@ var SnowDriftElement = class extends BaseElement {
       surf.bins[surf.maxBin] *= 0.35;
     }
     if (this._floorEnabled && this._bottomBins.length > 2) {
-      const seedCap = Math.min(68, Math.max(30, this._h * 0.075));
+      const seedCap = Math.min(
+        this._maxBottomHeight(),
+        Math.min(68, Math.max(30, this._h * 0.075))
+      );
       for (let b = 0; b < this._bottomBins.length; b++) {
         const wave = 0.72 + 0.28 * Math.sin(b * 0.14 + 0.8);
         this._bottomBins[b] = Math.max(
@@ -5822,6 +5951,9 @@ var SnowDriftElement = class extends BaseElement {
   }
   refresh() {
     if (typeof window === "undefined" || !this._ctx) return;
+    for (const el of this._trackedElements) {
+      if (!el || !el.isConnected) this._trackedElements.delete(el);
+    }
     this._lastScrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
     const list = [];
     const textSel = (this.getAttribute("text-surfaces") || "").trim();
@@ -5966,6 +6098,52 @@ var SnowDriftElement = class extends BaseElement {
       }
     }
     this._syncToggleAttributes();
+    this._refreshControlRects();
+  }
+  _refreshControlRects() {
+    const rects = [];
+    if (this._dockWrap && this._dockWrap.getAttribute("data-visible") === "true" && typeof this._dockWrap.getBoundingClientRect === "function") {
+      const dr = this._dockWrap.getBoundingClientRect();
+      if (dr.width > 0 && dr.height > 0) {
+        rects.push({
+          left: dr.left,
+          top: dr.top,
+          right: dr.right,
+          bottom: dr.bottom,
+          width: dr.width,
+          height: dr.height,
+          isDock: true,
+          isFixed: true
+        });
+      }
+    }
+    if (typeof document !== "undefined") {
+      const seen = /* @__PURE__ */ new Set();
+      const nodes = [
+        ...this._queryToggleButtons(),
+        ...document.querySelectorAll("[data-snow-drift-wheel]")
+      ];
+      for (let i = 0; i < nodes.length; i++) {
+        const btn = nodes[i];
+        if (!btn || seen.has(btn)) continue;
+        seen.add(btn);
+        if (!isElementRendered(btn)) continue;
+        const r = btn.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          rects.push({
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height,
+            isDock: false,
+            isFixed: detectFixedOrSticky(btn)
+          });
+        }
+      }
+    }
+    this._controlRects = rects;
   }
   // --- Internal Helpers ---
   get _floorEnabled() {
@@ -6305,13 +6483,15 @@ var SnowDriftElement = class extends BaseElement {
     if (allowClose && !hasControls && this._radial && this._radial.isOpen) {
       this._radial.close();
     }
+    if (this._connected) this._refreshControlRects();
   }
   _resolveLangState(fromConnected = false) {
     if (fromConnected && !this._userLang) {
       const key = this._storageKey;
-      if (key && typeof localStorage !== "undefined") {
+      const ls = key ? safeStorage("localStorage") : null;
+      if (ls) {
         try {
-          const saved = localStorage.getItem(`${key}-lang`);
+          const saved = ls.getItem(`${key}-lang`);
           if (saved) this._userLang = normalizeLangCode(saved);
         } catch (_) {
         }
@@ -6339,9 +6519,10 @@ var SnowDriftElement = class extends BaseElement {
     const prefersReduced = respectRM && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let saved = null;
     const key = this._storageKey;
-    if (key) {
+    const ls = key ? safeStorage("localStorage") : null;
+    if (ls) {
       try {
-        saved = localStorage.getItem(key);
+        saved = ls.getItem(key);
       } catch (_) {
       }
     }
@@ -6449,7 +6630,7 @@ var SnowDriftElement = class extends BaseElement {
       return;
     }
     const target = e.target;
-    if (target === this || target && typeof target.closest === "function" && target.closest("[data-snow-drift-toggle], [data-snow-drift-wheel]")) {
+    if (target === this || this._matchToggleTarget(target) || target && typeof target.closest === "function" && target.closest("[data-snow-drift-wheel]")) {
       return;
     }
     const dist = Math.hypot(
@@ -6552,9 +6733,12 @@ var SnowDriftElement = class extends BaseElement {
       this.setAttribute("mode", nextMode);
     }
     if (persist && this._storageKey) {
-      try {
-        localStorage.setItem(this._storageKey, nextMode);
-      } catch (_) {
+      const ls = safeStorage("localStorage");
+      if (ls) {
+        try {
+          ls.setItem(this._storageKey, nextMode);
+        } catch (_) {
+        }
       }
     }
     this._syncModeState(false);
@@ -6851,14 +7035,9 @@ var SnowDriftElement = class extends BaseElement {
       ctx.lineWidth = 0.9;
       ctx.stroke();
     }
-    const toggleNodes = this._queryToggleButtons();
-    const wheelNodes = typeof document !== "undefined" ? document.querySelectorAll("[data-snow-drift-wheel]") : [];
-    const protectedBtns = [...toggleNodes, ...wheelNodes];
-    for (let p = 0; p < protectedBtns.length; p++) {
-      const btn = protectedBtns[p];
-      if (!isElementRendered(btn)) continue;
-      const tr = btn.getBoundingClientRect();
-      if (tr.width < 16 || tr.height < 16) continue;
+    for (let p = 0; p < this._controlRects.length; p++) {
+      const tr = this._controlRects[p];
+      if (tr.isDock || tr.width < 16 || tr.height < 16) continue;
       const midBin = Math.max(
         0,
         Math.min(endBin, Math.round((tr.left + tr.width * 0.5) / BIN_PX))
@@ -6908,20 +7087,10 @@ var SnowDriftElement = class extends BaseElement {
     this._santaGifts.push(g);
   }
   _isPointNearSnowControl(x, y) {
-    if (this._dockWrap && this._dockWrap.getAttribute("data-visible") === "true") {
-      const dr = this._dockWrap.getBoundingClientRect();
-      if (dr.width > 0 && x >= dr.left - 18 && x <= dr.right + 18 && y >= dr.top - 18 && y <= dr.bottom + 18) {
-        return true;
-      }
-    }
-    const toggleNodes = this._queryToggleButtons();
-    const wheelNodes = typeof document !== "undefined" ? document.querySelectorAll("[data-snow-drift-wheel]") : [];
-    const btns = [...toggleNodes, ...wheelNodes];
-    for (let i = 0; i < btns.length; i++) {
-      const b = btns[i];
-      if (!isElementRendered(b)) continue;
-      const r = b.getBoundingClientRect();
-      if (r.width > 0 && x >= r.left - 14 && x <= r.right + 14 && y >= r.top - 14 && y <= r.bottom + 14) {
+    for (let i = 0; i < this._controlRects.length; i++) {
+      const r = this._controlRects[i];
+      const pad = r.isDock ? 18 : 14;
+      if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) {
         return true;
       }
     }
@@ -7002,6 +7171,12 @@ var SnowDriftElement = class extends BaseElement {
           }
         }
         if (g.surfaceEl) {
+          if (!g.surfaceEl.isConnected) {
+            g.surfaceEl = null;
+            g.isSticky = false;
+            g.landed = false;
+            continue;
+          }
           let hostSurf = null;
           for (let s = 0; s < this._visibleSurfaces.length; s++) {
             if (this._visibleSurfaces[s].el === g.surfaceEl) {
@@ -7174,6 +7349,7 @@ var SnowDriftElement = class extends BaseElement {
       isDark,
       this._mouseX
     );
+    this._ensureWebGL();
     const webglActive = this._webgl.stepAndDraw(
       this._webglRequested,
       this._currentMode,
@@ -7697,12 +7873,19 @@ var SnowDriftElement = class extends BaseElement {
       if (this._snowballs.splats.length > 0) {
         this._snowballs.shiftOnScroll(dy, stickyDeltas);
       }
+      for (let c = 0; c < this._controlRects.length; c++) {
+        const cr = this._controlRects[c];
+        if (!cr.isFixed) {
+          cr.top -= dy;
+          cr.bottom -= dy;
+        }
+      }
     }
   }
   _handlePointerDown(e) {
     this._mouseX = e.clientX;
     this._mouseY = e.clientY;
-    if (this._audioEnabled) this._audio.unlock();
+    if (this.active && this._audioEnabled) this._audio.unlock();
     if (this.active && this._birdsEnabled && this._birds.birds.length > 0) {
       this._birds.startleNear(
         e.clientX,
@@ -7727,7 +7910,9 @@ var SnowDriftElement = class extends BaseElement {
     if (e.target === this) return;
     if (this._radial && this._radial.isOpen) return;
     const isTouch = e.pointerType === "touch" || e.pointerType === "pen" || this._isMobileViewport;
-    const onControl = e.target && typeof e.target.closest === "function" && Boolean(e.target.closest("[data-snow-drift-toggle], [data-snow-drift-wheel]"));
+    const onControl = Boolean(
+      this._matchToggleTarget(e.target) || e.target && typeof e.target.closest === "function" && e.target.closest("[data-snow-drift-wheel]")
+    );
     if (!onControl && this._tryPopGiftAt(e.clientX, e.clientY, true, isTouch)) {
       this._lastGiftTap = { t: Date.now(), x: e.clientX, y: e.clientY };
       return;
@@ -7747,12 +7932,25 @@ var SnowDriftElement = class extends BaseElement {
       triggerMicroHaptic(this._hapticsEnabled, 10);
     }
   }
-  _handlePointerUp() {
+  _ensureWebGL() {
+    if (!this.active || !this._webglRequested || this._webgl.canvas) return false;
+    this._webgl.mount(this._shadow, this._canvas);
+    if (this._w > 0) this._webgl.resize(this._w, this._h);
+    return true;
+  }
+  _releaseSnowballDragLock() {
     if (this._snowballDragLock && typeof document !== "undefined") {
       document.documentElement.style.userSelect = "";
       document.documentElement.style.webkitUserSelect = "";
       this._snowballDragLock = false;
     }
+  }
+  _cancelSnowballPack() {
+    this._releaseSnowballDragLock();
+    this._snowballs.cancelPack();
+  }
+  _handlePointerUp() {
+    this._releaseSnowballDragLock();
     if (!this._snowballs.packing) return;
     const thrown = this._snowballs.releasePack(this._w, this._h, this._bottomBins);
     if (thrown) {
@@ -7888,7 +8086,9 @@ var SnowDriftElement = class extends BaseElement {
     this._bottomBins = ensureBinsArray(this._bottomBins, this._w, BIN_PX);
     this._ensurePool(true);
     if (this._parallaxEnabled) this._parallax.resize(this._w, this._h);
-    if (this._webglRequested) this._webgl.resize(this._w, this._h);
+    if (this._webglRequested && !this._ensureWebGL()) {
+      this._webgl.resize(this._w, this._h);
+    }
     if (this._frostEnabled) this._frost.rebuild(this._w, this._h, this._isDark);
     this.refresh();
     if (this._radial && this._radial.isOpen) {
@@ -7913,7 +8113,8 @@ var SnowDriftElement = class extends BaseElement {
     this._savePersistSnapshot();
   }
   _savePersistSnapshot() {
-    if (!this._persistEnabled || typeof sessionStorage === "undefined") return;
+    const ss = this._persistEnabled ? safeStorage("sessionStorage") : null;
+    if (!ss) return;
     try {
       const activeFlakes = [];
       for (let i = 0; i < this._flakes.length && activeFlakes.length < 64; i++) {
@@ -7933,17 +8134,19 @@ var SnowDriftElement = class extends BaseElement {
         bins: Array.from(this._bottomBins, (v) => Math.round(v * 10) / 10),
         flakes: activeFlakes
       };
-      sessionStorage.setItem(PERSIST_SESSION_KEY, JSON.stringify(payload));
+      ss.setItem(PERSIST_SESSION_KEY, JSON.stringify(payload));
     } catch (_) {
     }
   }
   _restorePersistSnapshot() {
-    if (!this._persistEnabled || this._didRestorePersist || typeof sessionStorage === "undefined") {
+    if (!this._persistEnabled || this._didRestorePersist) {
       return;
     }
+    const ss = safeStorage("sessionStorage");
+    if (!ss) return;
     this._didRestorePersist = true;
     try {
-      const raw = sessionStorage.getItem(PERSIST_SESSION_KEY);
+      const raw = ss.getItem(PERSIST_SESSION_KEY);
       if (!raw) return;
       const snap = JSON.parse(raw);
       if (!snap || Date.now() - (snap.ts || 0) > 18e4) return;
@@ -7991,6 +8194,9 @@ var SnowDriftElement = class extends BaseElement {
     const acc = e.accelerationIncludingGravity;
     const mag = Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0);
     if (mag > 23.5) {
+      const now = Date.now();
+      if (now - this._lastShakeAt < 1e3) return;
+      this._lastShakeAt = now;
       const n = this.triggerAvalanche("all");
       if (n > 0) triggerMicroHaptic(this._hapticsEnabled, 18);
     }

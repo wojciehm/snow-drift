@@ -256,7 +256,7 @@ export class RadialWheelController {
 
       svgPaths += `
         <g data-sector-group="${sec.id}">
-          <path class="sd-sector" data-sector="${sec.id}" tabindex="0" role="button" aria-label="${sec.label} effects" d="${d}"></path>
+          <path class="sd-sector" data-sector="${sec.id}" tabindex="0" role="button" aria-pressed="false" aria-label="${sec.label} effects" d="${d}"></path>
           <text class="sd-sector-icon" x="${iconPos.x.toFixed(1)}" y="${iconPos.y.toFixed(1)}">${sec.icon}</text>
           <text class="sd-sector-label" data-sector-label="${sec.id}" x="${labelPos.x.toFixed(1)}" y="${labelPos.y.toFixed(1)}">${sec.label}</text>
           <circle class="sd-sector-dot" data-dot="${sec.id}" cx="${dotPos.x.toFixed(1)}" cy="${dotPos.y.toFixed(1)}" r="3"></circle>
@@ -452,6 +452,12 @@ export class RadialWheelController {
     this._lockedLeft = null;
     this._lockedTop = null;
     this.selectSector(this.selectedSector, true);
+    const focusTarget = this.sectorEls.get(this.selectedSector) || this.hubBtnEl;
+    if (focusTarget && typeof focusTarget.focus === "function") {
+      try {
+        focusTarget.focus({ preventScroll: true });
+      } catch (_) {}
+    }
   }
 
   reposition(forceAnchorRecalc = false) {
@@ -542,7 +548,11 @@ export class RadialWheelController {
 
   close() {
     if (!this.overlay) return;
+    const wasOpen = this.isOpen;
+    const anchor = this._anchorEl;
+    const fromDock = this.openedFromDock;
     this.isOpen = false;
+    this._anchorEl = null;
     this.overlay.setAttribute("data-open", "false");
     if (typeof this.overlay.hidePopover === "function") {
       try {
@@ -550,10 +560,22 @@ export class RadialWheelController {
       } catch (_) {}
     }
     window.removeEventListener("keydown", this._onKeyDown, true);
+    if (wasOpen && anchor && anchor.isConnected) {
+      const target =
+        (fromDock && typeof anchor.querySelector === "function"
+          ? anchor.querySelector(".sd-wheel-trigger")
+          : null) || anchor;
+      if (target && typeof target.focus === "function") {
+        try {
+          target.focus({ preventScroll: true });
+        } catch (_) {}
+      }
+    }
   }
 
   destroy() {
     window.removeEventListener("keydown", this._onKeyDown, true);
+    this._anchorEl = null;
   }
 
   applyPreset(preset) {
@@ -617,54 +639,11 @@ export class RadialWheelController {
   selectSector(id, forceReposition = false) {
     this.selectedSector = id;
     for (const [secId, el] of this.sectorEls.entries()) {
-      el.setAttribute("data-selected", String(secId === id));
+      const selected = secId === id;
+      el.setAttribute("data-selected", String(selected));
+      el.setAttribute("aria-pressed", String(selected));
     }
     this.syncUI(forceReposition);
-  }
-
-  _isFlagOn(attr, defaultOn = false) {
-    if (!this.host.hasAttribute(attr)) return defaultOn;
-    const raw = this.host.getAttribute(attr);
-    if (raw === null) return defaultOn;
-    const v = raw.trim().toLowerCase();
-    if (v === "false" || v === "0" || v === "off" || v === "no") return false;
-    return true;
-  }
-
-  _normalizedThaw() {
-    if (!this.host.hasAttribute("thaw")) return "off";
-    const raw = (this.host.getAttribute("thaw") ?? "").trim().toLowerCase();
-    if (raw === "cursor") return "cursor";
-    if (
-      raw === "" ||
-      raw === "ambient" ||
-      raw === "on" ||
-      raw === "true" ||
-      raw === "1" ||
-      raw === "yes"
-    ) {
-      return "ambient";
-    }
-    return "off";
-  }
-
-  _isLightsOn() {
-    if (this.host.hasAttribute("lights")) return this._isFlagOn("lights");
-    return (
-      this.host.hasAttribute("light-sources") &&
-      Boolean((this.host.getAttribute("light-sources") || "").trim())
-    );
-  }
-
-  _isXrayOn() {
-    if (this.host.hasAttribute("xray") && !this._isFlagOn("xray")) {
-      return this._isFlagOn("debug");
-    }
-    return this._isFlagOn("xray") || this._isFlagOn("debug");
-  }
-
-  _isGyroOrHapticsOn() {
-    return this._isFlagOn("gyro") || this._isFlagOn("haptics");
   }
 
   _wakeIfPaused() {
@@ -673,9 +652,9 @@ export class RadialWheelController {
     }
   }
 
-  _toggleAttr(attr, defaultOn = false) {
+  _toggleAttr(attr, currentOn) {
     this._activePreset = null;
-    const next = !this._isFlagOn(attr, defaultOn);
+    const next = !currentOn;
     if (next) this._wakeIfPaused();
     this.host.setAttribute(attr, String(next));
   }
@@ -786,29 +765,29 @@ export class RadialWheelController {
       btn.setAttribute("aria-pressed", String(pKey === this._activePreset));
     }
 
-    // Sector active indicator dots
     const dotState = {
       snow: h.active,
       ice:
-        this._isFlagOn("icicles") ||
-        this._isFlagOn("cornices") ||
-        this._isFlagOn("crust") ||
-        this._isFlagOn("css-vars"),
-      thaw: this._normalizedThaw() !== "off",
+        h._iciclesEnabled ||
+        h._cornicesEnabled ||
+        h._crustEnabled ||
+        h._cssVarsEnabled,
+      thaw: h._thawMode !== "off",
       sky:
-        this._isFlagOn("frost") ||
-        this._isFlagOn("aurora") ||
-        this._isLightsOn() ||
-        this._isFlagOn("almanac"),
-      santa: this._isFlagOn("santa") || this._isFlagOn("chimneys"),
+        h._frostEnabled ||
+        h._auroraEnabled ||
+        h._lightsEnabled ||
+        h._almanacEnabled,
+      santa: h._santaMode !== "off" || h._chimneysEnabled,
       world:
-        this._isFlagOn("snowballs") ||
-        this._isFlagOn("birds") ||
-        this._isFlagOn("chimneys"),
+        h._snowballsEnabled ||
+        h._birdsEnabled ||
+        h._chimneysEnabled,
       lab:
-        this._isFlagOn("audio") ||
-        this._isXrayOn() ||
-        this._isGyroOrHapticsOn(),
+        h._audioEnabled ||
+        h._xrayEnabled ||
+        h._gyroEnabled ||
+        h._hapticsEnabled,
     };
     for (const [k, on] of Object.entries(dotState)) {
       const dot = this.dotEls.get(k);
@@ -836,41 +815,41 @@ export class RadialWheelController {
     }
 
     if (sec === "snow") {
-      const fStyle = (h.getAttribute("flake-style") || "mixed").trim().toLowerCase();
+      const fStyle = h._flakeStyle;
       add(
         "flakes",
         formatChipLabel(lang, "flakes", dict.flakeVals[fStyle] || fStyle),
         true,
         () => this._cycleAttr("flake-style", ["mixed", "crystals", "soft", "dots"], "mixed")
       );
-      const rend = (h.getAttribute("renderer") || "2d").trim().toLowerCase();
-      add("webgl", dict.chips.webgl, rend === "webgl", () => {
+      const webglOn = h._webglRequested;
+      add("webgl", dict.chips.webgl, webglOn, () => {
         this._activePreset = null;
-        const next = rend === "webgl" ? "2d" : "webgl";
+        const next = webglOn ? "2d" : "webgl";
         if (next === "webgl") this._wakeIfPaused();
         h.setAttribute("renderer", next);
       });
-      add("parallax", dict.chips.parallax, this._isFlagOn("parallax"), () =>
-        this._toggleAttr("parallax")
+      add("parallax", dict.chips.parallax, h._parallaxEnabled, () =>
+        this._toggleAttr("parallax", h._parallaxEnabled)
       );
-      add("persist", dict.chips.persist, this._isFlagOn("persist"), () =>
-        this._toggleAttr("persist")
+      add("persist", dict.chips.persist, h._persistEnabled, () =>
+        this._toggleAttr("persist", h._persistEnabled)
       );
     } else if (sec === "ice") {
-      add("icicles", dict.chips.icicles, this._isFlagOn("icicles"), () =>
-        this._toggleAttr("icicles")
+      add("icicles", dict.chips.icicles, h._iciclesEnabled, () =>
+        this._toggleAttr("icicles", h._iciclesEnabled)
       );
-      add("cornices", dict.chips.cornices, this._isFlagOn("cornices"), () =>
-        this._toggleAttr("cornices")
+      add("cornices", dict.chips.cornices, h._cornicesEnabled, () =>
+        this._toggleAttr("cornices", h._cornicesEnabled)
       );
-      add("crust", dict.chips.crust, this._isFlagOn("crust"), () =>
-        this._toggleAttr("crust")
+      add("crust", dict.chips.crust, h._crustEnabled, () =>
+        this._toggleAttr("crust", h._crustEnabled)
       );
-      add("scroll", dict.chips.scroll, this._isFlagOn("scroll-physics", true), () =>
-        this._toggleAttr("scroll-physics", true)
+      add("scroll", dict.chips.scroll, h._scrollPhysicsEnabled, () =>
+        this._toggleAttr("scroll-physics", h._scrollPhysicsEnabled)
       );
-      add("css-vars", dict.chips["css-vars"], this._isFlagOn("css-vars"), () =>
-        this._toggleAttr("css-vars")
+      add("css-vars", dict.chips["css-vars"], h._cssVarsEnabled, () =>
+        this._toggleAttr("css-vars", h._cssVarsEnabled)
       );
       const cap = (h.getAttribute("max-floor-height") || "50vh").trim();
       add(
@@ -885,7 +864,7 @@ export class RadialWheelController {
           )
       );
     } else if (sec === "thaw") {
-      const cur = this._normalizedThaw();
+      const cur = h._thawMode;
       add("thaw-off", dict.chips["thaw-off"], cur === "off", () => {
         this._activePreset = null;
         h.setAttribute("thaw", "off");
@@ -904,26 +883,26 @@ export class RadialWheelController {
       });
       add("clear-drifts", dict.chips["clear-drifts"], false, () => h.clearDrifts());
     } else if (sec === "sky") {
-      add("frost", dict.chips.frost, this._isFlagOn("frost"), () =>
-        this._toggleAttr("frost")
+      add("frost", dict.chips.frost, h._frostEnabled, () =>
+        this._toggleAttr("frost", h._frostEnabled)
       );
-      add("aurora", dict.chips.aurora, this._isFlagOn("aurora"), () =>
-        this._toggleAttr("aurora")
+      add("aurora", dict.chips.aurora, h._auroraEnabled, () =>
+        this._toggleAttr("aurora", h._auroraEnabled)
       );
-      const lightsOn = this._isLightsOn();
+      const lightsOn = h._lightsEnabled;
       add("lights", dict.chips.lights, lightsOn, () => {
         this._activePreset = null;
         const next = !lightsOn;
         if (next) this._wakeIfPaused();
         h.setAttribute("lights", String(next));
       });
-      add("almanac", dict.chips.almanac, this._isFlagOn("almanac"), () =>
-        this._toggleAttr("almanac")
+      add("almanac", dict.chips.almanac, h._almanacEnabled, () =>
+        this._toggleAttr("almanac", h._almanacEnabled)
       );
     } else if (sec === "santa") {
-      const sOn = this._isFlagOn("santa");
+      const sOn = h._santaMode !== "off";
       const rawSanta = (h.getAttribute("santa") || "").trim();
-      if (sOn && rawSanta && !["off", "false", "0", "no"].includes(rawSanta.toLowerCase())) {
+      if (sOn && rawSanta) {
         this._lastSantaVal = rawSanta;
       }
       add("auto-sleigh", dict.chips["auto-sleigh"], sOn, () => {
@@ -953,7 +932,6 @@ export class RadialWheelController {
             ["normal", "rain", "rare", "off"],
             gMode
           );
-          // Instant visual preview drop when switching to rain or normal!
           if ((next === "rain" || next === "normal") && !h.santaFlying) {
             h.dropGift({ wake: true, count: next === "rain" ? 4 : 2 });
           }
@@ -976,14 +954,10 @@ export class RadialWheelController {
         true,
         () => this._cycleSantaTeam()
       );
-      const chimOn = this._isFlagOn("chimneys");
-      const rawChim = (h.getAttribute("chimneys") || "").trim();
-      if (
-        chimOn &&
-        rawChim &&
-        !["true", "1", "yes", "on", "false", "0", "off", "no"].includes(rawChim.toLowerCase())
-      ) {
-        this._lastChimneysVal = rawChim;
+      const chimOn = h._chimneysEnabled;
+      const chimSel = h._chimneysSelector;
+      if (chimOn && chimSel) {
+        this._lastChimneysVal = chimSel;
       }
       add("chimneys", dict.chips.chimneys, chimOn, () => {
         this._activePreset = null;
@@ -995,11 +969,11 @@ export class RadialWheelController {
         }
       });
     } else if (sec === "world") {
-      add("snowballs", dict.chips.snowballs, this._isFlagOn("snowballs"), () =>
-        this._toggleAttr("snowballs")
+      add("snowballs", dict.chips.snowballs, h._snowballsEnabled, () =>
+        this._toggleAttr("snowballs", h._snowballsEnabled)
       );
-      add("birds", dict.chips.birds, this._isFlagOn("birds"), () =>
-        this._toggleAttr("birds")
+      add("birds", dict.chips.birds, h._birdsEnabled, () =>
+        this._toggleAttr("birds", h._birdsEnabled)
       );
       add("pack-snow", dict.chips["pack-snow"], false, () => {
         this._wakeIfPaused();
@@ -1014,10 +988,10 @@ export class RadialWheelController {
         }
       });
     } else if (sec === "lab") {
-      add("audio", dict.chips.audio, this._isFlagOn("audio"), () =>
-        this._toggleAttr("audio")
+      add("audio", dict.chips.audio, h._audioEnabled, () =>
+        this._toggleAttr("audio", h._audioEnabled)
       );
-      const gyroOn = this._isGyroOrHapticsOn();
+      const gyroOn = h._gyroEnabled || h._hapticsEnabled;
       add("gyro", dict.chips.gyro, gyroOn, () => {
         this._activePreset = null;
         const next = !gyroOn;
@@ -1033,7 +1007,7 @@ export class RadialWheelController {
         }
         this.syncUI();
       });
-      const xrayOn = this._isXrayOn();
+      const xrayOn = h._xrayEnabled;
       add("xray", dict.chips.xray, xrayOn, () => {
         this._activePreset = null;
         const next = !xrayOn;

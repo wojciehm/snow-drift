@@ -39,7 +39,7 @@ const GIFT_PALETTES = [
 export function parseSantaSpeed(val, fallback = 1) {
   if (val === null || val === undefined || val === "") return fallback;
   const clean = String(val).trim().toLowerCase();
-  if (SANTA_SPEED_PRESETS[clean] !== undefined) {
+  if (Object.hasOwn(SANTA_SPEED_PRESETS, clean)) {
     return SANTA_SPEED_PRESETS[clean];
   }
   const n = parseFloat(clean);
@@ -50,7 +50,7 @@ export function parseSantaSpeed(val, fallback = 1) {
 export function parseSantaInterval(val, fallback = 24) {
   if (val === null || val === undefined || val === "") return fallback;
   const clean = String(val).trim().toLowerCase();
-  if (SANTA_INTERVAL_PRESETS[clean] !== undefined) {
+  if (Object.hasOwn(SANTA_INTERVAL_PRESETS, clean)) {
     return SANTA_INTERVAL_PRESETS[clean];
   }
   const n = parseFloat(clean);
@@ -896,21 +896,20 @@ export function drawSantaGifts(ctx, giftList, isDark) {
     }
     ctx.fill();
 
-    // Box lid overhang
     ctx.fillStyle = g.palette.lid;
     ctx.fillRect(-half - 0.9, -half - 0.5, sz + 1.8, sz * 0.28);
 
-    // Vertical & horizontal ribbon
     ctx.fillStyle = g.palette.ribbon;
     const ribW = Math.max(1.8, sz * 0.2);
     ctx.fillRect(-ribW * 0.5, -half - 0.5, ribW, sz + 0.5);
     ctx.fillRect(-half, -ribW * 0.35, sz, ribW * 0.85);
 
-    // Twin ribbon bow loops on top of lid
     ctx.strokeStyle = g.palette.ribbon;
     ctx.lineWidth = 1.55;
     ctx.beginPath();
     ctx.ellipse(-sz * 0.2, -half - 2.3, sz * 0.2, sz * 0.13, -0.35, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
     ctx.ellipse(sz * 0.2, -half - 2.3, sz * 0.2, sz * 0.13, 0.35, 0, Math.PI * 2);
     ctx.stroke();
 

@@ -16,11 +16,13 @@ const ALLOWED_ORIGINS = new Set([
   "https://dev.adwokat.marusiak.pl",
   "https://wojciehm.github.io",
 ]);
+const ALLOWED_SITES = new Set([...ALLOWED_ORIGINS].map((o) => new URL(o).hostname));
 
-// Ephemeral in-isolate sliding-window rate limiter (never persisted to disk/DB)
 const WINDOW_MS = 60_000;
 const MAX_BEACONS_PER_MIN = 35;
+const MAX_RATE_BUCKETS = 1500;
 const rateBuckets = new Map();
+let lastPruneAt = 0;
 
 function isRateLimited(ip) {
   if (!ip) return false;
@@ -28,16 +30,24 @@ function isRateLimited(ip) {
   const prev = rateBuckets.get(ip) || [];
   const recent = prev.filter((t) => now - t < WINDOW_MS);
   if (recent.length >= MAX_BEACONS_PER_MIN) {
+    rateBuckets.delete(ip);
     rateBuckets.set(ip, recent);
     return true;
   }
   recent.push(now);
+  rateBuckets.delete(ip);
   rateBuckets.set(ip, recent);
-  if (rateBuckets.size > 1500) {
-    for (const [k, ts] of rateBuckets.entries()) {
-      const valid = ts.filter((t) => now - t < WINDOW_MS);
-      if (valid.length === 0) rateBuckets.delete(k);
-      else rateBuckets.set(k, valid);
+  if (rateBuckets.size > MAX_RATE_BUCKETS) {
+    if (now - lastPruneAt >= 15_000) {
+      lastPruneAt = now;
+      for (const [k, ts] of rateBuckets.entries()) {
+        const valid = ts.filter((t) => now - t < WINDOW_MS);
+        if (valid.length === 0) rateBuckets.delete(k);
+        else rateBuckets.set(k, valid);
+      }
+    }
+    while (rateBuckets.size > MAX_RATE_BUCKETS) {
+      rateBuckets.delete(rateBuckets.keys().next().value);
     }
   }
   return false;
@@ -50,13 +60,51 @@ function clampInt(val, max) {
 }
 
 function corsHeaders(origin) {
-  const allow = ALLOWED_ORIGINS.has(origin) ? origin : "https://www.wojcieh.net";
-  return {
-    "Access-Control-Allow-Origin": allow,
+  const headers = {
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
     Vary: "Origin",
   };
+  if (ALLOWED_ORIGINS.has(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+async function readBodyLimited(request, maxBytes) {
+  const rawLen = request.headers.get("Content-Length");
+  if (rawLen !== null) {
+    const cl = Number(rawLen);
+    if (!Number.isFinite(cl) || cl < 0 || cl > maxBytes) return null;
+  }
+  if (request.body && typeof request.body.getReader === "function") {
+    const reader = request.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.byteLength;
+    }
+    return new TextDecoder().decode(merged);
+  }
+  const text = await request.text();
+  return new TextEncoder().encode(text).byteLength <= maxBytes ? text : null;
 }
 
 function round2(num) {
@@ -143,8 +191,15 @@ export default {
       return new Response(null, { status: 204, headers: baseCors });
     }
 
+    if (url.pathname !== "/api/winter-almanac") {
+      return Response.json(
+        { ok: false, error: "Not found" },
+        { status: 404, headers: baseCors }
+      );
+    }
+
     if (request.method === "POST") {
-      if (origin && !ALLOWED_ORIGINS.has(origin)) {
+      if (!origin || !ALLOWED_ORIGINS.has(origin)) {
         return Response.json(
           { ok: false, error: "Forbidden origin" },
           { status: 403, headers: baseCors }
@@ -159,8 +214,8 @@ export default {
         );
       }
 
-      const contentLength = Number(request.headers.get("Content-Length") || "0");
-      if (contentLength > 4096) {
+      const rawText = await readBodyLimited(request, 4096);
+      if (rawText === null) {
         return Response.json(
           { ok: false, error: "Payload too large" },
           { status: 413, headers: baseCors }
@@ -169,21 +224,21 @@ export default {
 
       let body;
       try {
-        body = await request.json();
+        body = JSON.parse(rawText);
       } catch {
         return Response.json(
           { ok: false, error: "Invalid JSON" },
           { status: 400, headers: baseCors }
         );
       }
-
-      // Derive canonical site strictly from Origin or Host header so clients cannot pollute arbitrary site keys
-      let site = url.hostname;
-      if (origin && ALLOWED_ORIGINS.has(origin)) {
-        try {
-          site = new URL(origin).hostname;
-        } catch {}
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return Response.json(
+          { ok: false, error: "Invalid JSON" },
+          { status: 400, headers: baseCors }
+        );
       }
+
+      const site = new URL(origin).hostname;
 
       const d = {
         pageviews: clampInt(body.pageviews, 1),
@@ -283,16 +338,29 @@ export default {
     }
 
     if (request.method === "GET") {
-      const cache = caches.default;
-      const cacheKey = new Request(url.toString(), { method: "GET" });
-      const cached = await cache.match(cacheKey);
-      if (cached) {
-        const h = new Headers(cached.headers);
-        for (const [k, v] of Object.entries(baseCors)) h.set(k, v);
-        return new Response(cached.body, { status: cached.status, headers: h });
+      const filterSite = (url.searchParams.get("site") || "").trim().toLowerCase();
+      if (filterSite && !ALLOWED_SITES.has(filterSite)) {
+        return Response.json(
+          { ok: false, error: "Invalid site" },
+          { status: 400, headers: baseCors }
+        );
       }
 
-      const filterSite = (url.searchParams.get("site") || "").trim();
+      const cache = typeof caches !== "undefined" && caches ? caches.default : null;
+      const canonicalUrl = `${url.origin}/api/winter-almanac${
+        filterSite ? `?site=${encodeURIComponent(filterSite)}` : ""
+      }`;
+      const cacheKey = new Request(canonicalUrl, { method: "GET" });
+      if (cache) {
+        const cached = await cache.match(cacheKey);
+        if (cached) {
+          const h = new Headers(cached.headers);
+          h.delete("Access-Control-Allow-Origin");
+          for (const [k, v] of Object.entries(baseCors)) h.set(k, v);
+          return new Response(cached.body, { status: cached.status, headers: h });
+        }
+      }
+
       const totalsQuery = filterSite
         ? env.DB.prepare("SELECT * FROM almanac_totals WHERE site = ?1 ORDER BY pageviews DESC").bind(
             filterSite
@@ -306,7 +374,23 @@ export default {
             "SELECT * FROM almanac_daily ORDER BY day DESC, site ASC LIMIT 240"
           );
 
-      const [totalsRes, dailyRes] = await env.DB.batch([totalsQuery, dailyQuery]);
+      let totalsRes;
+      let dailyRes;
+      try {
+        [totalsRes, dailyRes] = await env.DB.batch([totalsQuery, dailyQuery]);
+      } catch (err) {
+        console.error(
+          JSON.stringify({
+            event: "almanac_d1_read_error",
+            site: filterSite || "all",
+            error: String(err && err.message ? err.message : err),
+          })
+        );
+        return Response.json(
+          { ok: false, error: "Database unavailable" },
+          { status: 503, headers: baseCors }
+        );
+      }
       const rows = totalsRes.results || [];
 
       const combinedRaw = {
@@ -345,7 +429,7 @@ export default {
           "Cache-Control": "public, max-age=15, s-maxage=15",
         },
       });
-      ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+      if (cache) ctx.waitUntil(cache.put(cacheKey, resp.clone()));
       return resp;
     }
 

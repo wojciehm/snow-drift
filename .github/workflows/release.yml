@@ -26,15 +26,13 @@ jobs:
       - name: Upload dist assets to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
+          gh release upload "$TAG_NAME" \
             dist/snow-drift.min.js \
             dist/snow-drift.js \
             dist/snow-drift.cjs \
             dist/snow-drift.d.ts \
             --clobber
       - name: Publish to npm (OIDC Trusted Publisher)
-        continue-on-error: true
-        run: |
-          npm install -g npm@latest
-          npm publish --provenance --access public
+        run: npm publish --provenance --access public

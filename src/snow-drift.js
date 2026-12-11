@@ -99,6 +99,15 @@ function parseNumAttr(val, fallback, min, max) {
   return Math.max(min, Math.min(max, n));
 }
 
+function safeStorage(kind) {
+  try {
+    const s = typeof window !== "undefined" ? window[kind] : undefined;
+    return s && typeof s.getItem === "function" ? s : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 let __colorProbeCtx = null;
 
 export function parseRgbLuminance(cssColor) {
@@ -162,6 +171,7 @@ export function parseRgbLuminance(cssColor) {
       }
       if (__colorProbeCtx) {
         __colorProbeCtx.clearRect(0, 0, 1, 1);
+        __colorProbeCtx.fillStyle = "rgba(0, 0, 0, 0)";
         __colorProbeCtx.fillStyle = raw;
         __colorProbeCtx.fillRect(0, 0, 1, 1);
         const px = __colorProbeCtx.getImageData(0, 0, 1, 1).data;
@@ -268,6 +278,7 @@ export class SnowDriftElement extends BaseElement {
     this._h = 0;
     this._bottomBins = new Float32Array(0);
     this._visibleSurfaces = [];
+    this._controlRects = [];
     this._trackedElements = new Set();
     this._flakes = [];
     this._chunks = [];
@@ -347,6 +358,7 @@ export class SnowDriftElement extends BaseElement {
     this._onPointerMove = this._handlePointerMove.bind(this);
     this._onPointerDown = this._handlePointerDown.bind(this);
     this._onPointerUp = this._handlePointerUp.bind(this);
+    this._onPointerCancel = this._cancelSnowballPack.bind(this);
     this._onResize = this._handleResize.bind(this);
     this._onVisibility = this._handleVisibility.bind(this);
     this._onPageHide = this._handlePageHide.bind(this);
@@ -358,6 +370,7 @@ export class SnowDriftElement extends BaseElement {
     this._onDocContextMenu = this._handleDocContextMenu.bind(this);
     this._tickBound = this._tick.bind(this);
     this._lastGiftTap = null;
+    this._lastShakeAt = 0;
 
     this._renderShadowDOM();
   }
@@ -373,7 +386,6 @@ export class SnowDriftElement extends BaseElement {
     this._wheelBtn = this._shadow.querySelector(".sd-wheel-trigger");
 
     this._parallax.mount(this._shadow);
-    this._webgl.mount(this._shadow, this._canvas);
     this._radial = new RadialWheelController(this, this._shadow);
 
     if (this._builtinBtn) {
@@ -397,9 +409,10 @@ export class SnowDriftElement extends BaseElement {
     if (typeof window === "undefined" || !this._ctx) return;
     this._connected = true;
 
-    if (!this.hasAttribute("persist") && typeof sessionStorage !== "undefined") {
+    const ss = safeStorage("sessionStorage");
+    if (!this.hasAttribute("persist") && ss) {
       try {
-        if (sessionStorage.getItem(PERSIST_PREF_KEY) === "true") {
+        if (ss.getItem(PERSIST_PREF_KEY) === "true") {
           this._syncingPersistAttr = true;
           this.setAttribute("persist", "true");
           this._syncingPersistAttr = false;
@@ -413,7 +426,7 @@ export class SnowDriftElement extends BaseElement {
     this._resolveInitialMode();
     this._updateThemeState(true);
     this._syncToggleAttributes();
-    this._audio.setEnabled(this._audioEnabled);
+    this._audio.setEnabled(this.active && this._audioEnabled);
     this._syncGyroListeners();
     if (this._radial) {
       this._radial.rebindIfConnected();
@@ -423,7 +436,7 @@ export class SnowDriftElement extends BaseElement {
     window.addEventListener("pointermove", this._onPointerMove, { passive: true });
     window.addEventListener("pointerdown", this._onPointerDown, { passive: true });
     window.addEventListener("pointerup", this._onPointerUp, { passive: true });
-    window.addEventListener("pointercancel", this._onPointerUp, { passive: true });
+    window.addEventListener("pointercancel", this._onPointerCancel, { passive: true });
     window.addEventListener("resize", this._onResize, { passive: true });
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", this._onResize, { passive: true });
@@ -520,7 +533,7 @@ export class SnowDriftElement extends BaseElement {
     window.removeEventListener("pointermove", this._onPointerMove);
     window.removeEventListener("pointerdown", this._onPointerDown);
     window.removeEventListener("pointerup", this._onPointerUp);
-    window.removeEventListener("pointercancel", this._onPointerUp);
+    window.removeEventListener("pointercancel", this._onPointerCancel);
     window.removeEventListener("resize", this._onResize);
     if (window.visualViewport) {
       window.visualViewport.removeEventListener("resize", this._onResize);
@@ -538,9 +551,13 @@ export class SnowDriftElement extends BaseElement {
       this._themeObserver = null;
     }
 
-    if (this._radial) this._radial.destroy();
-    this._audio.destroy();
+    this._cancelSnowballPack();
     this._clearCssVars();
+    this._trackedElements.clear();
+    this._controlRects = [];
+    if (this._radial) this._radial.destroy();
+    this._webgl.destroy();
+    this._audio.destroy();
   }
 
   attributeChangedCallback(name, oldVal, newVal) {
@@ -572,6 +589,7 @@ export class SnowDriftElement extends BaseElement {
         break;
       case "toggle-selector":
         this._syncToggleAttributes();
+        this._refreshControlRects();
         break;
       case "lang":
         if (!this._syncingLangAttr) {
@@ -582,15 +600,17 @@ export class SnowDriftElement extends BaseElement {
       case "theme":
         this._updateThemeState(true);
         break;
-      case "persist":
-        if (!this._syncingPersistAttr && typeof sessionStorage !== "undefined") {
+      case "persist": {
+        const ss = safeStorage("sessionStorage");
+        if (!this._syncingPersistAttr && ss) {
           try {
             const on = this._persistEnabled;
-            sessionStorage.setItem(PERSIST_PREF_KEY, String(on));
-            if (!on) sessionStorage.removeItem(PERSIST_SESSION_KEY);
+            ss.setItem(PERSIST_PREF_KEY, String(on));
+            if (!on) ss.removeItem(PERSIST_SESSION_KEY);
           } catch (_) {}
         }
         break;
+      }
       case "surfaces":
       case "text-surfaces":
         this.refresh();
@@ -641,7 +661,10 @@ export class SnowDriftElement extends BaseElement {
         }
         break;
       case "audio":
-        this._audio.setEnabled(this._audioEnabled);
+        this._audio.setEnabled(this.active && this._audioEnabled);
+        break;
+      case "snowballs":
+        if (!this._snowballsEnabled) this._cancelSnowballPack();
         break;
       case "gyro":
         this._syncGyroListeners();
@@ -661,7 +684,9 @@ export class SnowDriftElement extends BaseElement {
         }
         break;
       case "renderer":
-        if (this._w > 0) this._webgl.resize(this._w, this._h);
+        if (!this._ensureWebGL() && this._webglRequested && this._w > 0) {
+          this._webgl.resize(this._w, this._h);
+        }
         break;
       case "parallax":
         if (this._w > 0) this._parallax.resize(this._w, this._h);
@@ -705,13 +730,14 @@ export class SnowDriftElement extends BaseElement {
     const raw = String(nextLang || "auto").trim().toLowerCase();
     this._userLang = "";
     const key = this._storageKey;
-    if (key && typeof localStorage !== "undefined") {
+    const ls = key ? safeStorage("localStorage") : null;
+    if (ls) {
       try {
         if (raw === "auto" || !raw) {
-          localStorage.removeItem(`${key}-lang`);
+          ls.removeItem(`${key}-lang`);
         } else {
           const norm = normalizeLangCode(raw);
-          if (norm) localStorage.setItem(`${key}-lang`, norm);
+          if (norm) ls.setItem(`${key}-lang`, norm);
         }
       } catch (_) {}
     }
@@ -728,9 +754,10 @@ export class SnowDriftElement extends BaseElement {
     const next = SUPPORTED_LANGS[(idx + 1) % SUPPORTED_LANGS.length] || "en";
     this._userLang = next;
     const key = this._storageKey;
-    if (key && typeof localStorage !== "undefined") {
+    const ls = key ? safeStorage("localStorage") : null;
+    if (ls) {
       try {
-        localStorage.setItem(`${key}-lang`, next);
+        ls.setItem(`${key}-lang`, next);
       } catch (_) {}
     }
     this._resolvedLang = next;
@@ -917,11 +944,13 @@ export class SnowDriftElement extends BaseElement {
   clearDrifts() {
     this._didPreseed = true;
     this._didRestorePersist = true;
-    if (typeof sessionStorage !== "undefined") {
+    const ss = safeStorage("sessionStorage");
+    if (ss) {
       try {
-        sessionStorage.removeItem(PERSIST_SESSION_KEY);
+        ss.removeItem(PERSIST_SESSION_KEY);
       } catch (_) {}
     }
+    this._cancelSnowballPack();
     this._bottomBins.fill(0);
     this._chunks.length = 0;
     this._santaDust.length = 0;
@@ -974,7 +1003,10 @@ export class SnowDriftElement extends BaseElement {
     }
 
     if (this._floorEnabled && this._bottomBins.length > 2) {
-      const seedCap = Math.min(68, Math.max(30, this._h * 0.075));
+      const seedCap = Math.min(
+        this._maxBottomHeight(),
+        Math.min(68, Math.max(30, this._h * 0.075))
+      );
       for (let b = 0; b < this._bottomBins.length; b++) {
         const wave = 0.72 + 0.28 * Math.sin(b * 0.14 + 0.8);
         this._bottomBins[b] = Math.max(
@@ -1190,6 +1222,9 @@ export class SnowDriftElement extends BaseElement {
 
   refresh() {
     if (typeof window === "undefined" || !this._ctx) return;
+    for (const el of this._trackedElements) {
+      if (!el || !el.isConnected) this._trackedElements.delete(el);
+    }
     this._lastScrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
     const list = [];
 
@@ -1351,6 +1386,57 @@ export class SnowDriftElement extends BaseElement {
     }
 
     this._syncToggleAttributes();
+    this._refreshControlRects();
+  }
+
+  _refreshControlRects() {
+    const rects = [];
+    if (
+      this._dockWrap &&
+      this._dockWrap.getAttribute("data-visible") === "true" &&
+      typeof this._dockWrap.getBoundingClientRect === "function"
+    ) {
+      const dr = this._dockWrap.getBoundingClientRect();
+      if (dr.width > 0 && dr.height > 0) {
+        rects.push({
+          left: dr.left,
+          top: dr.top,
+          right: dr.right,
+          bottom: dr.bottom,
+          width: dr.width,
+          height: dr.height,
+          isDock: true,
+          isFixed: true,
+        });
+      }
+    }
+    if (typeof document !== "undefined") {
+      const seen = new Set();
+      const nodes = [
+        ...this._queryToggleButtons(),
+        ...document.querySelectorAll("[data-snow-drift-wheel]"),
+      ];
+      for (let i = 0; i < nodes.length; i++) {
+        const btn = nodes[i];
+        if (!btn || seen.has(btn)) continue;
+        seen.add(btn);
+        if (!isElementRendered(btn)) continue;
+        const r = btn.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          rects.push({
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height,
+            isDock: false,
+            isFixed: detectFixedOrSticky(btn),
+          });
+        }
+      }
+    }
+    this._controlRects = rects;
   }
 
   // --- Internal Helpers ---
@@ -1782,14 +1868,16 @@ export class SnowDriftElement extends BaseElement {
     if (allowClose && !hasControls && this._radial && this._radial.isOpen) {
       this._radial.close();
     }
+    if (this._connected) this._refreshControlRects();
   }
 
   _resolveLangState(fromConnected = false) {
     if (fromConnected && !this._userLang) {
       const key = this._storageKey;
-      if (key && typeof localStorage !== "undefined") {
+      const ls = key ? safeStorage("localStorage") : null;
+      if (ls) {
         try {
-          const saved = localStorage.getItem(`${key}-lang`);
+          const saved = ls.getItem(`${key}-lang`);
           if (saved) this._userLang = normalizeLangCode(saved);
         } catch (_) {}
       }
@@ -1826,9 +1914,10 @@ export class SnowDriftElement extends BaseElement {
 
     let saved = null;
     const key = this._storageKey;
-    if (key) {
+    const ls = key ? safeStorage("localStorage") : null;
+    if (ls) {
       try {
-        saved = localStorage.getItem(key);
+        saved = ls.getItem(key);
       } catch (_) {}
     }
 
@@ -1950,9 +2039,10 @@ export class SnowDriftElement extends BaseElement {
     const target = e.target;
     if (
       target === this ||
+      this._matchToggleTarget(target) ||
       (target &&
         typeof target.closest === "function" &&
-        target.closest("[data-snow-drift-toggle], [data-snow-drift-wheel]"))
+        target.closest("[data-snow-drift-wheel]"))
     ) {
       return;
     }
@@ -2064,9 +2154,12 @@ export class SnowDriftElement extends BaseElement {
       this.setAttribute("mode", nextMode);
     }
     if (persist && this._storageKey) {
-      try {
-        localStorage.setItem(this._storageKey, nextMode);
-      } catch (_) {}
+      const ls = safeStorage("localStorage");
+      if (ls) {
+        try {
+          ls.setItem(this._storageKey, nextMode);
+        } catch (_) {}
+      }
     }
     this._syncModeState(false);
     if (emitEvent) {
@@ -2421,18 +2514,9 @@ export class SnowDriftElement extends BaseElement {
       ctx.stroke();
     }
 
-    // Keep light-DOM toggle & wheel buttons (including position: fixed & SPA-mounted) peeking through a warm melted pocket
-    const toggleNodes = this._queryToggleButtons();
-    const wheelNodes =
-      typeof document !== "undefined"
-        ? document.querySelectorAll("[data-snow-drift-wheel]")
-        : [];
-    const protectedBtns = [...toggleNodes, ...wheelNodes];
-    for (let p = 0; p < protectedBtns.length; p++) {
-      const btn = protectedBtns[p];
-      if (!isElementRendered(btn)) continue;
-      const tr = btn.getBoundingClientRect();
-      if (tr.width < 16 || tr.height < 16) continue;
+    for (let p = 0; p < this._controlRects.length; p++) {
+      const tr = this._controlRects[p];
+      if (tr.isDock || tr.width < 16 || tr.height < 16) continue;
       const midBin = Math.max(
         0,
         Math.min(endBin, Math.round((tr.left + tr.width * 0.5) / BIN_PX))
@@ -2491,37 +2575,14 @@ export class SnowDriftElement extends BaseElement {
   }
 
   _isPointNearSnowControl(x, y) {
-    if (
-      this._dockWrap &&
-      this._dockWrap.getAttribute("data-visible") === "true"
-    ) {
-      const dr = this._dockWrap.getBoundingClientRect();
+    for (let i = 0; i < this._controlRects.length; i++) {
+      const r = this._controlRects[i];
+      const pad = r.isDock ? 18 : 14;
       if (
-        dr.width > 0 &&
-        x >= dr.left - 18 &&
-        x <= dr.right + 18 &&
-        y >= dr.top - 18 &&
-        y <= dr.bottom + 18
-      ) {
-        return true;
-      }
-    }
-    const toggleNodes = this._queryToggleButtons();
-    const wheelNodes =
-      typeof document !== "undefined"
-        ? document.querySelectorAll("[data-snow-drift-wheel]")
-        : [];
-    const btns = [...toggleNodes, ...wheelNodes];
-    for (let i = 0; i < btns.length; i++) {
-      const b = btns[i];
-      if (!isElementRendered(b)) continue;
-      const r = b.getBoundingClientRect();
-      if (
-        r.width > 0 &&
-        x >= r.left - 14 &&
-        x <= r.right + 14 &&
-        y >= r.top - 14 &&
-        y <= r.bottom + 14
+        x >= r.left - pad &&
+        x <= r.right + pad &&
+        y >= r.top - pad &&
+        y <= r.bottom + pad
       ) {
         return true;
       }
@@ -2617,8 +2678,13 @@ export class SnowDriftElement extends BaseElement {
             continue;
           }
         }
-        // Keep gift tracking its host DOM surface or floor snowbank
         if (g.surfaceEl) {
+          if (!g.surfaceEl.isConnected) {
+            g.surfaceEl = null;
+            g.isSticky = false;
+            g.landed = false;
+            continue;
+          }
           let hostSurf = null;
           for (let s = 0; s < this._visibleSurfaces.length; s++) {
             if (this._visibleSurfaces[s].el === g.surfaceEl) {
@@ -2634,7 +2700,6 @@ export class SnowDriftElement extends BaseElement {
             );
             g.y = baseSurfaceY(hostSurf, bIdx, BIN_PX) - hostSurf.bins[bIdx] + 1;
           }
-          // Clean up presents scrolled well outside the visible viewport
           if (g.y < -48 || g.y > this._h + 48) {
             this._santaGifts.splice(i, 1);
             continue;
@@ -2805,7 +2870,6 @@ export class SnowDriftElement extends BaseElement {
     const iciclesOn = this._iciclesEnabled;
     const chimneysOn = this._chimneysEnabled;
 
-    // #19 Background Parallax Snow & #20 WebGL2 GPU Storm Layer
     this._parallax.stepAndDraw(
       this._parallaxEnabled,
       this._windCurrent,
@@ -2813,6 +2877,7 @@ export class SnowDriftElement extends BaseElement {
       isDark,
       this._mouseX
     );
+    this._ensureWebGL();
     const webglActive = this._webgl.stepAndDraw(
       this._webglRequested,
       this._currentMode,
@@ -3463,13 +3528,20 @@ export class SnowDriftElement extends BaseElement {
       if (this._snowballs.splats.length > 0) {
         this._snowballs.shiftOnScroll(dy, stickyDeltas);
       }
+      for (let c = 0; c < this._controlRects.length; c++) {
+        const cr = this._controlRects[c];
+        if (!cr.isFixed) {
+          cr.top -= dy;
+          cr.bottom -= dy;
+        }
+      }
     }
   }
 
   _handlePointerDown(e) {
     this._mouseX = e.clientX;
     this._mouseY = e.clientY;
-    if (this._audioEnabled) this._audio.unlock();
+    if (this.active && this._audioEnabled) this._audio.unlock();
     if (this.active && this._birdsEnabled && this._birds.birds.length > 0) {
       this._birds.startleNear(
         e.clientX,
@@ -3499,10 +3571,12 @@ export class SnowDriftElement extends BaseElement {
 
     const isTouch =
       e.pointerType === "touch" || e.pointerType === "pen" || this._isMobileViewport;
-    const onControl =
-      e.target &&
-      typeof e.target.closest === "function" &&
-      Boolean(e.target.closest("[data-snow-drift-toggle], [data-snow-drift-wheel]"));
+    const onControl = Boolean(
+      this._matchToggleTarget(e.target) ||
+        (e.target &&
+          typeof e.target.closest === "function" &&
+          e.target.closest("[data-snow-drift-wheel]"))
+    );
 
     if (!onControl && this._tryPopGiftAt(e.clientX, e.clientY, true, isTouch)) {
       this._lastGiftTap = { t: Date.now(), x: e.clientX, y: e.clientY };
@@ -3526,12 +3600,28 @@ export class SnowDriftElement extends BaseElement {
     }
   }
 
-  _handlePointerUp() {
+  _ensureWebGL() {
+    if (!this.active || !this._webglRequested || this._webgl.canvas) return false;
+    this._webgl.mount(this._shadow, this._canvas);
+    if (this._w > 0) this._webgl.resize(this._w, this._h);
+    return true;
+  }
+
+  _releaseSnowballDragLock() {
     if (this._snowballDragLock && typeof document !== "undefined") {
       document.documentElement.style.userSelect = "";
       document.documentElement.style.webkitUserSelect = "";
       this._snowballDragLock = false;
     }
+  }
+
+  _cancelSnowballPack() {
+    this._releaseSnowballDragLock();
+    this._snowballs.cancelPack();
+  }
+
+  _handlePointerUp() {
+    this._releaseSnowballDragLock();
     if (!this._snowballs.packing) return;
     const thrown = this._snowballs.releasePack(this._w, this._h, this._bottomBins);
     if (thrown) {
@@ -3682,7 +3772,9 @@ export class SnowDriftElement extends BaseElement {
     this._bottomBins = ensureBinsArray(this._bottomBins, this._w, BIN_PX);
     this._ensurePool(true);
     if (this._parallaxEnabled) this._parallax.resize(this._w, this._h);
-    if (this._webglRequested) this._webgl.resize(this._w, this._h);
+    if (this._webglRequested && !this._ensureWebGL()) {
+      this._webgl.resize(this._w, this._h);
+    }
     if (this._frostEnabled) this._frost.rebuild(this._w, this._h, this._isDark);
     this.refresh();
     if (this._radial && this._radial.isOpen) {
@@ -3710,7 +3802,8 @@ export class SnowDriftElement extends BaseElement {
   }
 
   _savePersistSnapshot() {
-    if (!this._persistEnabled || typeof sessionStorage === "undefined") return;
+    const ss = this._persistEnabled ? safeStorage("sessionStorage") : null;
+    if (!ss) return;
     try {
       const activeFlakes = [];
       for (let i = 0; i < this._flakes.length && activeFlakes.length < 64; i++) {
@@ -3730,21 +3823,19 @@ export class SnowDriftElement extends BaseElement {
         bins: Array.from(this._bottomBins, (v) => Math.round(v * 10) / 10),
         flakes: activeFlakes,
       };
-      sessionStorage.setItem(PERSIST_SESSION_KEY, JSON.stringify(payload));
+      ss.setItem(PERSIST_SESSION_KEY, JSON.stringify(payload));
     } catch (_) {}
   }
 
   _restorePersistSnapshot() {
-    if (
-      !this._persistEnabled ||
-      this._didRestorePersist ||
-      typeof sessionStorage === "undefined"
-    ) {
+    if (!this._persistEnabled || this._didRestorePersist) {
       return;
     }
+    const ss = safeStorage("sessionStorage");
+    if (!ss) return;
     this._didRestorePersist = true;
     try {
-      const raw = sessionStorage.getItem(PERSIST_SESSION_KEY);
+      const raw = ss.getItem(PERSIST_SESSION_KEY);
       if (!raw) return;
       const snap = JSON.parse(raw);
       if (!snap || Date.now() - (snap.ts || 0) > 180000) return;
@@ -3794,6 +3885,9 @@ export class SnowDriftElement extends BaseElement {
     const acc = e.accelerationIncludingGravity;
     const mag = Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0);
     if (mag > 23.5) {
+      const now = Date.now();
+      if (now - this._lastShakeAt < 1000) return;
+      this._lastShakeAt = now;
       const n = this.triggerAvalanche("all");
       if (n > 0) triggerMicroHaptic(this._hapticsEnabled, 18);
     }

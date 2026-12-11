@@ -483,9 +483,33 @@ export function shatterIciclesNear(surfaces, x, y, radius, shards) {
   return broken;
 }
 
+const PUFF_SPRITES = new Map();
+
+export function getRadialPuffSprite(rgb) {
+  if (typeof document === "undefined") return null;
+  let c = PUFF_SPRITES.get(rgb);
+  if (c) return c;
+  const S = 64;
+  const half = S * 0.5;
+  c = document.createElement("canvas");
+  c.width = S;
+  c.height = S;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const grad = g.createRadialGradient(half, half, 1, half, half, half);
+  grad.addColorStop(0, `rgba(${rgb}, 1)`);
+  grad.addColorStop(1, `rgba(${rgb}, 0)`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, S, S);
+  PUFF_SPRITES.set(rgb, c);
+  return c;
+}
+
 export function drawIceAndSteam(ctx, surfaces, shards, drips, steam, iciclesOn, isDark) {
-  // 1. Attached icicles under DOM cards
   if (iciclesOn) {
+    ctx.fillStyle = isDark ? "rgba(206, 236, 254, 0.82)" : "rgba(148, 198, 240, 0.86)";
+    ctx.strokeStyle = isDark ? "rgba(255, 255, 255, 0.65)" : "rgba(255, 255, 255, 0.85)";
+    ctx.lineWidth = 0.8;
     for (let s = 0; s < surfaces.length; s++) {
       const surf = surfaces[s];
       if (surf.shape === "text" || surf.shape === "circle") continue;
@@ -499,17 +523,6 @@ export function drawIceAndSteam(ctx, surfaces, shards, drips, steam, iciclesOn, 
         const ix = surf.left + surf.width * ic.frac;
         const hw = ic.width;
 
-        const grad = ctx.createLinearGradient(ix, baseY, ix, baseY + ic.len);
-        if (isDark) {
-          grad.addColorStop(0, "rgba(224, 242, 254, 0.88)");
-          grad.addColorStop(0.55, "rgba(186, 230, 253, 0.68)");
-          grad.addColorStop(1, "rgba(240, 249, 255, 0.95)");
-        } else {
-          grad.addColorStop(0, "rgba(125, 182, 232, 0.85)");
-          grad.addColorStop(1, "rgba(186, 222, 252, 0.92)");
-        }
-
-        ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.moveTo(ix - hw, baseY);
         ctx.quadraticCurveTo(ix - hw * 0.45, baseY + ic.len * 0.6, ix, baseY + ic.len);
@@ -517,9 +530,6 @@ export function drawIceAndSteam(ctx, surfaces, shards, drips, steam, iciclesOn, 
         ctx.closePath();
         ctx.fill();
 
-        // Crisp specular glint along left edge of icicle
-        ctx.strokeStyle = isDark ? "rgba(255, 255, 255, 0.65)" : "rgba(255, 255, 255, 0.85)";
-        ctx.lineWidth = 0.8;
         ctx.beginPath();
         ctx.moveTo(ix - hw * 0.5, baseY + 1);
         ctx.lineTo(ix - 0.3, baseY + ic.len * 0.82);
@@ -528,7 +538,6 @@ export function drawIceAndSteam(ctx, surfaces, shards, drips, steam, iciclesOn, 
     }
   }
 
-  // 2. Falling meltwater droplets
   if (drips.length > 0) {
     ctx.fillStyle = isDark ? "rgba(186, 230, 253, 0.85)" : "rgba(56, 142, 212, 0.82)";
     for (let i = 0; i < drips.length; i++) {
@@ -539,7 +548,6 @@ export function drawIceAndSteam(ctx, surfaces, shards, drips, steam, iciclesOn, 
     }
   }
 
-  // 3. Tumbling broken ice shards
   for (let i = 0; i < shards.length; i++) {
     const sh = shards[i];
     ctx.save();
@@ -556,16 +564,25 @@ export function drawIceAndSteam(ctx, surfaces, shards, drips, steam, iciclesOn, 
     ctx.restore();
   }
 
-  // 4. Rising warm thaw steam wisps (#2)
-  for (let i = 0; i < steam.length; i++) {
-    const st = steam[i];
-    const grad = ctx.createRadialGradient(st.x, st.y, 0.5, st.x, st.y, st.r);
+  if (steam.length > 0) {
     const col = isDark ? "226, 238, 250" : "148, 172, 198";
-    grad.addColorStop(0, `rgba(${col}, ${st.alpha.toFixed(3)})`);
-    grad.addColorStop(1, `rgba(${col}, 0)`);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
-    ctx.fill();
+    const sprite = getRadialPuffSprite(col);
+    if (sprite) {
+      ctx.save();
+      for (let i = 0; i < steam.length; i++) {
+        const st = steam[i];
+        ctx.globalAlpha = Math.max(0, st.alpha);
+        ctx.drawImage(sprite, st.x - st.r, st.y - st.r, st.r * 2, st.r * 2);
+      }
+      ctx.restore();
+    } else {
+      for (let i = 0; i < steam.length; i++) {
+        const st = steam[i];
+        ctx.fillStyle = `rgba(${col}, ${(st.alpha * 0.5).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 }

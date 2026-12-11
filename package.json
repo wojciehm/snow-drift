@@ -67,7 +67,6 @@
     "build": "node scripts/build.mjs",
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:e2e": "npm run build && node tests/e2e/browser-e2e.mjs",
-    "size": "node scripts/build.mjs --report",
     "prepublishOnly": "npm test"
   },
   "devDependencies": {

@@ -245,5 +245,10 @@ export class WinterAudioSynth {
       } catch (_) {}
       this.ctx = null;
     }
+    this.noiseBuf = null;
+    this.windGain = null;
+    this.windFilter = null;
+    this.lastCrunchTime = 0;
+    this.lastChirpTime = 0;
   }
 }

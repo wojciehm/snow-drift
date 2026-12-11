@@ -161,6 +161,8 @@ export class WebGLStormRenderer {
     this.canvas = null;
     this.gl = null;
     this.prog = null;
+    this.vs = null;
+    this.fs = null;
     this.buf = null;
     this.data = null;
     this.vel = null;
@@ -169,6 +171,11 @@ export class WebGLStormRenderer {
     this.w = 0;
     this.h = 0;
     this.time = 0;
+    this._onContextLost = (e) => {
+      e.preventDefault();
+      this.supported = false;
+      if (this.canvas) this.canvas.style.display = "none";
+    };
   }
 
   mount(shadowRoot, beforeNode) {
@@ -178,6 +185,7 @@ export class WebGLStormRenderer {
     c.setAttribute("aria-hidden", "true");
     c.style.cssText =
       "position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;pointer-events:none;z-index:var(--snow-drift-z,9990);display:none;";
+    c.addEventListener("webglcontextlost", this._onContextLost);
     shadowRoot.insertBefore(c, beforeNode || null);
     this.canvas = c;
 
@@ -240,16 +248,27 @@ export class WebGLStormRenderer {
 
     const vs = compile(gl.VERTEX_SHADER, vsSrc);
     const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
-    if (!vs || !fs) return;
+    if (!vs || !fs) {
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
+      return;
+    }
 
     const prog = gl.createProgram();
     gl.attachShader(prog, vs);
     gl.attachShader(prog, fs);
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      gl.deleteProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      return;
+    }
 
     this.gl = gl;
     this.prog = prog;
+    this.vs = vs;
+    this.fs = fs;
     this.buf = gl.createBuffer();
     this.locFlake = gl.getAttribLocation(prog, "a_flake");
     this.locRes = gl.getUniformLocation(prog, "u_res");
@@ -258,7 +277,7 @@ export class WebGLStormRenderer {
     this.locTime = gl.getUniformLocation(prog, "u_time");
 
     this.data = new Float32Array(this.count * 4);
-    this.vel = new Float32Array(this.count * 3); // vx, vy, phase
+    this.vel = new Float32Array(this.count * 3);
     this.supported = true;
   }
 
@@ -320,7 +339,6 @@ export class WebGLStormRenderer {
       if (d2 < 7200 && d2 > 1) {
         const inv = 1 / Math.sqrt(d2);
         const strength = (1 - d2 / 7200) * 4.2;
-        // Radial push + subtle tangential vortex swirl around cursor
         x += (dx * inv - dy * inv * 0.45) * strength;
         y += (dy * inv + dx * inv * 0.45) * strength;
       }
@@ -337,6 +355,11 @@ export class WebGLStormRenderer {
     }
 
     const gl = this.gl;
+    if (!gl || (gl.isContextLost && gl.isContextLost())) {
+      this.supported = false;
+      this.canvas.style.display = "none";
+      return false;
+    }
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
@@ -362,6 +385,33 @@ export class WebGLStormRenderer {
     gl.vertexAttribPointer(this.locFlake, 4, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.POINTS, 0, activeCount);
     return true;
+  }
+
+  destroy() {
+    if (this.canvas) {
+      this.canvas.removeEventListener("webglcontextlost", this._onContextLost);
+    }
+    if (this.gl) {
+      const gl = this.gl;
+      if (this.buf) gl.deleteBuffer(this.buf);
+      if (this.prog) gl.deleteProgram(this.prog);
+      if (this.vs) gl.deleteShader(this.vs);
+      if (this.fs) gl.deleteShader(this.fs);
+      const loseExt = gl.getExtension("WEBGL_lose_context");
+      if (loseExt) loseExt.loseContext();
+    }
+    if (this.canvas && this.canvas.parentNode) {
+      this.canvas.parentNode.removeChild(this.canvas);
+    }
+    this.canvas = null;
+    this.gl = null;
+    this.prog = null;
+    this.vs = null;
+    this.fs = null;
+    this.buf = null;
+    this.data = null;
+    this.vel = null;
+    this.supported = false;
   }
 }
 

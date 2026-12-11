@@ -41,7 +41,7 @@ export const MODE_CONFIGS = {
 };
 
 export function modeConfig(mode) {
-  return MODE_CONFIGS[mode] || MODE_CONFIGS.normal;
+  return Object.hasOwn(MODE_CONFIGS, mode) ? MODE_CONFIGS[mode] : MODE_CONFIGS.normal;
 }
 
 /**

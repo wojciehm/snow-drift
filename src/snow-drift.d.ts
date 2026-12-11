@@ -72,6 +72,14 @@ export interface SnowDriftStats {
   wheelOpens: number;
 }
 
+export interface SnowDriftStatsEventDetail {
+  delta: SnowDriftStats & {
+    pageviews: number;
+    activeViews: number;
+  };
+  totals: SnowDriftStats;
+}
+
 export declare class SnowDriftElement extends HTMLElement {
   static readonly observedAttributes: readonly string[];
   static readonly supportedLangs: readonly string[];
@@ -126,6 +134,9 @@ export declare function parseSantaInterval(
   val: string | number | null | undefined,
   fallback?: number
 ): number;
+export declare function parseRgbLuminance(
+  cssColor: string | null | undefined
+): number | null;
 
 export declare const BIN_PX: number;
 export declare const MODES: readonly SnowDriftMode[];
@@ -153,5 +164,6 @@ declare global {
     "snow-drift:avalanche": CustomEvent<SnowDriftAvalancheEventDetail>;
     "snow-drift:santa": CustomEvent<SnowDriftSantaEventDetail>;
     "snow-drift:gift": CustomEvent<SnowDriftGiftEventDetail>;
+    "snow-drift:stats": CustomEvent<SnowDriftStatsEventDetail>;
   }
 }

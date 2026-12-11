@@ -315,9 +315,9 @@ export function normalizeLangCode(raw) {
   if (!raw || typeof raw !== "string") return "";
   const clean = raw.trim().toLowerCase();
   if (!clean || clean === "auto") return "";
-  if (LOCALES[clean]) return clean;
+  if (Object.hasOwn(LOCALES, clean)) return clean;
   const primary = clean.split(/[-_]/)[0];
-  if (LOCALES[primary]) return primary;
+  if (Object.hasOwn(LOCALES, primary)) return primary;
   return "";
 }
 
@@ -326,8 +326,10 @@ export function registerLocale(code, dict) {
     return false;
   }
   const key = code.trim().toLowerCase().split(/[-_]/)[0];
-  if (!key) return false;
-  const base = LOCALES.en;
+  if (!key || key === "__proto__" || key === "constructor" || key === "prototype") {
+    return false;
+  }
+  const base = Object.hasOwn(LOCALES, key) ? LOCALES[key] : LOCALES.en;
   LOCALES[key] = {
     ...base,
     ...dict,
@@ -367,7 +369,8 @@ export function resolveSnowLang({ savedLang, attrLang, docLang, navLang } = {}) 
 }
 
 export function getLocaleDict(lang) {
-  return LOCALES[normalizeLangCode(lang)] || LOCALES.en;
+  const norm = normalizeLangCode(lang);
+  return norm && Object.hasOwn(LOCALES, norm) ? LOCALES[norm] : LOCALES.en;
 }
 
 export function formatChipLabel(lang, chipKey, val) {
