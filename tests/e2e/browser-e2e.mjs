@@ -904,31 +904,40 @@ try {
         const dpr = canvas.width / 1280;
         const alphaAt = (x, y) =>
           ctx2d.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data[3];
+        const minBandAlpha = (x, yStart, yEnd) => {
+          let minA = 255;
+          for (let y = yStart; y <= yEnd; y += 4) {
+            const a = alphaAt(x, y);
+            if (a < minA) minA = a;
+          }
+          return minA;
+        };
 
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        const beforeMidAlpha = alphaAt(520, 364);
+        const beforeMidAlpha = minBandAlpha(520, 310, 410);
 
         el.flySanta({
           wake: true,
           defrost: "tunnel",
           direction: "right",
           altitude: 360,
-          speed: 8,
-          reindeer: 3,
-          elves: 1,
+          speed: 5,
+          reindeer: 4,
+          elves: 2,
+          gifts: "off",
         });
 
         let sawClearTunnel = false;
         let sawOverheadSnow = false;
         let sawCollapsedAfter = false;
-        for (let f = 0; f < 170; f++) {
+        for (let f = 0; f < 240; f++) {
           await new Promise((r) => requestAnimationFrame(r));
-          const midA = alphaAt(520, 364);
-          const topA = alphaAt(520, 140);
-          if (!sawClearTunnel && midA < 80 && topA > 180) {
+          const bandMin = minBandAlpha(520, 300, 420);
+          const topA = alphaAt(520, 120);
+          if (!sawClearTunnel && bandMin < 60 && topA > 180) {
             sawClearTunnel = true;
             sawOverheadSnow = true;
-          } else if (sawClearTunnel && midA > 180) {
+          } else if (sawClearTunnel && bandMin > 160) {
             sawCollapsedAfter = true;
             break;
           }
