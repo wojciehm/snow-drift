@@ -5,13 +5,13 @@
   <a href="https://wojciehm.github.io/snow-drift/"><img src="https://img.shields.io/badge/Live_Playground-v2.0_Sandbox-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Playground" /></a>
   <a href="https://github.com/wojciehm/snow-drift/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/wojciehm/snow-drift/ci.yml?branch=main&style=for-the-badge&logo=github&label=Tests" alt="CI Tests" /></a>
   <a href="https://github.com/wojciehm/snow-drift/releases"><img src="https://img.shields.io/github/v/release/wojciehm/snow-drift?style=for-the-badge&logo=github&cacheSeconds=300" alt="GitHub Release" /></a>
-  <img src="https://img.shields.io/badge/Size-42.7_KB_brotli-0284c7?style=for-the-badge" alt="42.7 KB brotli" />
+  <img src="https://img.shields.io/badge/Size-43.7_KB_brotli-0284c7?style=for-the-badge" alt="43.7 KB brotli" />
   <img src="https://img.shields.io/badge/Dependencies-0-16a34a?style=for-the-badge" alt="Zero Dependencies" />
   <a href="https://antigravity.google"><img src="https://img.shields.io/badge/Built_with-Antigravity_%26_Gemini_4_Carbon-4f46e5?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Built with Google Antigravity and Gemini 4 Carbon" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/wojciehm/snow-drift?style=for-the-badge" alt="MIT License" /></a>
 </p>
 
-Zero-dependency **`<snow-drift>` v2.1 Web Component** (`42.7 KB` brotli / `49.2 KB` gzip) that brings a complete interactive winter physics sandbox to real DOM elements: 1D heightmap snowbanks, `border-radius` circular snow caps, glyph-contour headline drifts, a **360-degree SVG Radial Effects Wheel** with built-in **EN / PL / DE** localization (`lang`), dripping/breakable icicles, leeward wind cornices, Aurora Borealis, window fern frost, winter birds, smoking chimneys, throwable snowballs, a procedural **Santa sleigh convoy** with falling wrapped presents, optional WebGL2 crystal storm acceleration, and a zero-asset Web Audio synthesizer. Drop a single HTML tag into Hugo, Astro, WordPress, Ghost, React, Vue, Next.js, or plain HTML.
+Zero-dependency **`<snow-drift>` v2.1 Web Component** (`43.7 KB` brotli / `50.4 KB` gzip) that brings a complete interactive winter physics sandbox to real DOM elements: 1D heightmap snowbanks, `border-radius` circular snow caps, glyph-contour headline drifts, a **360-degree SVG Radial Effects Wheel** with built-in **EN / PL / DE** localization (`lang`), dripping/breakable icicles, leeward wind cornices, Aurora Borealis, window fern frost, winter birds, smoking chimneys, throwable snowballs, a procedural **Santa sleigh convoy** with falling wrapped presents, optional WebGL2 crystal storm acceleration, and a zero-asset Web Audio synthesizer. Drop a single HTML tag into Hugo, Astro, WordPress, Ghost, React, Vue, Next.js, or plain HTML.
 
 <p align="center">
   <a href="https://wojciehm.github.io/snow-drift/">
@@ -219,6 +219,12 @@ npm test
 ## Community & Contributing
 
 Contributions, physics improvements, new winter effects, and framework integration notes are very welcome!
+
+### Find a Bug, Fund Open Source
+
+Spot a genuine physics glitch, rendering edge case, or weird mobile quirk in `<snow-drift>`? Open a reproducible [Bug Report](https://github.com/wojciehm/snow-drift/issues/new?template=bug_report.yml) and drop a link to an open-source project you care about. Once a month, I pick the best bug catch from the issue tracker and send a donation or GitHub Sponsorship to an open-source maintainer or project in your honor.
+
+*(Known non-bug: mashing the present button until wrapped gifts rain out of an empty sky with no Santa in sight stays in on purpose.)*
 
 - **Contributing Guide & Architecture:** [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **Code of Conduct:** [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)

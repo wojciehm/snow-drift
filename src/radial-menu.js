@@ -112,9 +112,11 @@ export const RADIAL_MENU_CSS = `
 .sd-radial-panel[data-dir=row]{flex-direction:row;align-items:center}
 .sd-radial-panel[data-dir=row-reverse]{flex-direction:row-reverse;align-items:center}
 .sd-radial-panel[data-compact=true]{gap:8px}
+.sd-radial-panel[data-mobile-col=true]{gap:8px}
 .sd-radial-overlay[data-open=true] .sd-radial-panel{transform:scale(1);opacity:1}
 .sd-wheel-box{position:relative;width:264px;height:264px;flex-shrink:0;border-radius:50%;background:radial-gradient(circle,rgba(15,23,42,.94) 0%,rgba(9,15,28,.97) 100%);border:1px solid rgba(148,179,214,.3);box-shadow:0 22px 54px rgba(2,6,23,.58);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);pointer-events:auto;cursor:pointer}
 .sd-radial-panel[data-compact=true] .sd-wheel-box{width:208px;height:208px}
+.sd-radial-panel[data-mobile-col=true] .sd-wheel-box{width:198px;height:198px}
 .sd-radial-overlay[data-light=true] .sd-wheel-box{background:radial-gradient(circle,rgba(255,255,255,.96) 0%,rgba(241,246,251,.98) 100%);border-color:rgba(30,58,95,.22);box-shadow:0 20px 48px rgba(15,23,42,.16)}
 .sd-wheel-svg{width:100%;height:100%;display:block;overflow:visible}
 .sd-sector{fill:rgba(30,41,59,.66);stroke:rgba(148,179,214,.22);stroke-width:1.2;cursor:pointer;transition:fill .15s ease,stroke .15s ease}
@@ -132,11 +134,13 @@ export const RADIAL_MENU_CSS = `
 .sd-radial-overlay[data-light=true] .sd-sector-dot[data-on=true]{fill:#0284c7}
 .sd-hub-btn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:88px;height:88px;border-radius:50%;border:1.5px solid rgba(56,189,248,.45);background:rgba(15,23,42,.95);color:#f1f5f9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer;font:600 11px/1.15 system-ui,-apple-system,sans-serif;box-shadow:0 4px 18px rgba(2,8,23,.4);transition:transform .15s ease,border-color .15s ease}
 .sd-radial-panel[data-compact=true] .sd-hub-btn{width:70px;height:70px;font-size:10px}
+.sd-radial-panel[data-mobile-col=true] .sd-hub-btn{width:68px;height:68px;font-size:10px}
 .sd-radial-overlay[data-light=true] .sd-hub-btn{background:#ffffff;color:#0f172a;border-color:rgba(2,132,199,.45);box-shadow:0 4px 14px rgba(15,23,42,.1)}
 .sd-hub-btn:hover{border-color:#38bdf8;transform:translate(-50%,-50%) scale(1.03)}
 .sd-hub-sub{font-size:9.5px;font-weight:500;opacity:.72;text-transform:uppercase;letter-spacing:.04em}
 .sd-tray{width:308px;max-width:calc(100vw - 24px);max-height:calc(100vh - 20px);overflow-y:auto;flex-shrink:0;padding:12px 14px;border-radius:14px;background:rgba(13,21,36,.95);border:1px solid rgba(148,179,214,.28);color:#e2e8f0;box-shadow:0 18px 42px rgba(2,6,23,.52);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font:500 12px/1.35 system-ui,-apple-system,sans-serif;pointer-events:auto}
 .sd-radial-panel[data-compact=true] .sd-tray{padding:9px 11px}
+.sd-radial-panel[data-mobile-col=true] .sd-tray{padding:9px 11px}
 .sd-radial-panel[data-compact=true][data-dir=row] .sd-tray,.sd-radial-panel[data-compact=true][data-dir=row-reverse] .sd-tray{width:min(256px,calc(100vw - 232px))}
 .sd-radial-overlay[data-light=true] .sd-tray{background:rgba(255,255,255,.95);color:#0f172a;border-color:rgba(30,58,95,.18);box-shadow:0 14px 34px rgba(15,23,42,.12)}
 .sd-tray-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(148,163,184,.18)}
@@ -466,8 +470,9 @@ export class RadialWheelController {
     const vh = (docEl && docEl.clientHeight) || window.innerHeight || 720;
 
     const isCompact = vw < 350 || vh < 300 || (vw < 640 && vh < 500);
-    this.panel.setAttribute("data-compact", String(isCompact));
     const useRow = vw >= 640 || (vh < 500 && vw >= 460);
+    this.panel.setAttribute("data-compact", String(isCompact));
+    this.panel.setAttribute("data-mobile-col", String(!useRow && vw < 520));
     const margin = vw < 360 || vh < 380 ? 8 : 16;
 
     // Only compute anchor-derived coordinates when opening or on viewport resize,

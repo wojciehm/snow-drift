@@ -6,7 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting an issue! If you can reproduce it on the **[Live v2.0 Playground](https://wojciehm.github.io/snow-drift/)**, please mention which preset or wheel toggles were active.
+        Thanks for reporting an issue! If you can reproduce it on the **[Live Playground](https://wojciehm.github.io/snow-drift/)**, mention which preset or wheel toggles were active.
+        **Monthly Open-Source Pledge:** Once a month, the best reproducible bug report earns a donation to an open-source project of your choice! (Note: rapid-clicking presents so gifts rain without Santa on screen is an intentional Easter egg 😉)
 
   - type: input
     id: version
@@ -53,3 +54,10 @@ body:
     attributes:
       label: Console Output / Screenshots (Optional)
       description: Paste any DevTools console errors or attach a screenshot / short screen recording.
+
+  - type: input
+    id: oss_nomination
+    attributes:
+      label: Open-Source Project to Back (Optional)
+      description: If your bug catch wins the monthly pick, which open-source project or maintainer should receive the donation?
+      placeholder: "e.g. https://github.com/sponsors/... or https://opencollective.com/..."

@@ -25,6 +25,7 @@ npm test
 | `src/snow-drift.js` | `<snow-drift>` Custom Element orchestrator, DOM surface scanner, lifecycle & event delegation |
 | `src/physics.js` | Pure 1D heightmap snowbank math, `border-radius` circular arcs, sticky scroll tracking & avalanches |
 | `src/radial-menu.js` | Shadow DOM 360° SVG Radial Effects Wheel, master presets & non-destructive chip reconciliation |
+| `src/i18n.js` | Built-in `EN` / `PL` / `DE` dictionaries, `<html lang>` resolution & `registerLocale()` API |
 | `src/flakes.js` | Procedural offscreen sprite atlas (`stellar`, `plate`, `sparkle`, `soft`, `dot`) |
 | `src/ice.js` | Dripping/shattering icicles, leeward wind cornices, specular ice crust & warm cursor/ambient thaw |
 | `src/atmosphere.js` | Aurora Borealis ribbons, Diamond Dust, volumetric `[data-snow-light]` cones, corner fern frost & Almanac |
@@ -40,8 +41,8 @@ npm test
 
 1. **Zero runtime dependencies:**  
    `dependencies` in `package.json` must remain empty. All physics, SVG UI, shaders, and audio synthesis are procedural vanilla JS/Web APIs.
-2. **Bundle size budget (`< 46 KB` gzipped):**  
-   `npm test` enforces the minified bundle ceiling on `dist/snow-drift.min.js` (currently `~37.7 KB` brotli / `~43.4 KB` gzip).
+2. **Bundle size budget (`< 52 KB` gzipped):**  
+   `npm test` enforces the minified bundle ceiling on `dist/snow-drift.min.js`.
 3. **SSR & framework hydration safety:**  
    Importing `@wojcieh/snow-drift` in Node.js (Next.js, Astro, Nuxt, SvelteKit) must never reference `window`, `document`, or `HTMLElement` at module evaluation time.
 4. **Respect `esbuild` private property mangling (`mangleProps: /^_[^_]/`):**  
@@ -63,3 +64,9 @@ npm test
    - [`README.md`](README.md) & [`llms.txt`](llms.txt)
    - [`skills/snow-drift/SKILL.md`](skills/snow-drift/SKILL.md)
 4. Run `npm test` locally and confirm all unit tests and bundle checks pass before opening your PR.
+
+---
+
+## Monthly Bug Hunt for Open Source
+
+If you find a reproducible bug in `<snow-drift>`, file a [Bug Report](https://github.com/wojciehm/snow-drift/issues/new?template=bug_report.yml) and name an open-source project you want backed. Each month, Wojciech picks the best community bug catch and donates to a cool open-source project on GitHub Sponsors or Open Collective. (Rapid-clicking the gift button to make presents fall without Santa on screen is an intentional Easter egg, so keep that one.)

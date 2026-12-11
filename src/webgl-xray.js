@@ -56,7 +56,7 @@ export class ParallaxBackgroundSnow {
     c.setAttribute("part", "parallax-canvas");
     c.setAttribute("aria-hidden", "true");
     c.style.cssText =
-      "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:var(--snow-drift-bg-z,calc(var(--snow-drift-z,9990) - 1));display:none;";
+      "position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;pointer-events:none;z-index:var(--snow-drift-bg-z,calc(var(--snow-drift-z,9990) - 1));display:none;";
     shadowRoot.insertBefore(c, shadowRoot.firstChild);
     this.canvas = c;
     this.ctx = c.getContext("2d");
@@ -177,7 +177,7 @@ export class WebGLStormRenderer {
     c.setAttribute("part", "webgl-canvas");
     c.setAttribute("aria-hidden", "true");
     c.style.cssText =
-      "position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:var(--snow-drift-z,9990);display:none;";
+      "position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;pointer-events:none;z-index:var(--snow-drift-z,9990);display:none;";
     shadowRoot.insertBefore(c, beforeNode || null);
     this.canvas = c;
 

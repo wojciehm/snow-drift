@@ -1,6 +1,6 @@
-# @wojcieh/snow-drift (<snow-drift>) v2.1.0
+# @wojcieh/snow-drift (<snow-drift>) v2.1.1
 
-> Zero-dependency (`42.7 KB` brotli / `49.2 KB` gzip) Web Component for realistic winter snowfall, 1D heightmap DOM snowdrifts, circular `border-radius` snow caps, glyph-contour headline drifts, a 360-degree SVG Radial Effects Wheel with built-in EN/PL/DE i18n (`lang`), icicles, wind cornices, Aurora Borealis, window frost, throwable snowballs, winter birds, smoking chimneys, procedural Santa sleigh + gifts, WebGL2 GPU crystal storm layer, and Web Audio synthesizer. SSR-safe and framework-agnostic.
+> Zero-dependency (`43.7 KB` brotli / `50.4 KB` gzip) Web Component for realistic winter snowfall, 1D heightmap DOM snowdrifts, circular `border-radius` snow caps, glyph-contour headline drifts, a 360-degree SVG Radial Effects Wheel with built-in EN/PL/DE i18n (`lang`), icicles, wind cornices, Aurora Borealis, window frost, throwable snowballs, winter birds, smoking chimneys, procedural Santa sleigh + gifts, WebGL2 GPU crystal storm layer, and Web Audio synthesizer. SSR-safe and framework-agnostic.
 
 - Repository: https://github.com/wojciehm/snow-drift
 - npm Package: https://www.npmjs.com/package/@wojcieh/snow-drift

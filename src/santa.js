@@ -116,9 +116,10 @@ export function createSantaFlight(viewportW, viewportH, opts = {}, rng = Math.ra
         : giftMode === "rare"
         ? 1
         : 3;
-    const usableW = Math.max(120, viewportW - 140);
+    const edgePad = viewportW < 640 ? 28 : 70;
+    const usableW = Math.max(80, viewportW - edgePad * 2);
     for (let i = 0; i < count; i++) {
-      const slotStart = 70 + (usableW * i) / count;
+      const slotStart = edgePad + (usableW * i) / count;
       const slotSpan = (usableW / count) * 0.85;
       dropXs.push(slotStart + rng() * slotSpan);
     }
@@ -167,16 +168,19 @@ export function rescheduleFlightGifts(flight, rawMode, rng = Math.random) {
   if (giftMode === "off") return;
 
   const vw = flight.viewportW || 1280;
+  const edgePad = vw < 640 ? 28 : 70;
   const sackX = flight.x - flight.dir * 23 * flight.scale;
   const startBound =
-    flight.dir === 1 ? Math.max(70, sackX + 24) : Math.min(vw - 70, sackX - 24);
-  const endBound = flight.dir === 1 ? vw - 70 : 70;
+    flight.dir === 1
+      ? Math.max(edgePad, sackX + 20)
+      : Math.min(vw - edgePad, sackX - 20);
+  const endBound = flight.dir === 1 ? vw - edgePad : edgePad;
   const remSpan = (endBound - startBound) * flight.dir;
-  if (remSpan < 48) return;
+  if (remSpan < 40) return;
 
   const fullCount =
     giftMode === "rain" ? 9 : giftMode === "rare" ? 1 : 3;
-  const frac = Math.min(1, remSpan / Math.max(120, vw - 140));
+  const frac = Math.min(1, remSpan / Math.max(80, vw - edgePad * 2));
   const count = Math.max(1, Math.round(fullCount * frac));
 
   for (let i = 0; i < count; i++) {
@@ -189,7 +193,7 @@ export function rescheduleFlightGifts(flight, rawMode, rng = Math.random) {
 
 export function createGiftObject(x, y, vx, vy, scale = 1, rng = Math.random) {
   const pal = GIFT_PALETTES[Math.floor(rng() * GIFT_PALETTES.length)];
-  const size = (13.5 + rng() * 4.5) * Math.max(0.85, Math.min(1.4, scale));
+  const size = (13.5 + rng() * 4.5) * Math.max(0.85, Math.min(1.75, scale));
   return {
     x,
     y,
@@ -199,6 +203,7 @@ export function createGiftObject(x, y, vx, vy, scale = 1, rng = Math.random) {
     rot: (-0.25 + rng() * 0.5),
     vrot: (-0.045 + rng() * 0.09),
     swayPhase: rng() * Math.PI * 2,
+    idlePhase: rng() * Math.PI * 2,
     palette: pal,
     landed: false,
     surfaceEl: null,
@@ -259,13 +264,15 @@ export function stepSantaFlight(
       if (!crossed) break;
       flight.nextDropIdx++;
       if (giftList.length < maxGifts) {
-        const clampedX = Math.max(24, Math.min((flight.viewportW || 1280) - 24, sackX));
+        const vw = flight.viewportW || 1280;
+        const clampedX = Math.max(24, Math.min(vw - 24, sackX));
         const sackY = Math.max(16, flight.y - 12 * flight.scale);
         const tossVx =
           Math.max(-3.5, Math.min(3.5, flight.vx * 0.18)) + (-0.8 + rng() * 1.6);
         const tossVy = -2.1 - rng() * 1.1;
+        const giftScale = flight.scale * (vw < 768 ? 1.28 : 1);
         giftList.push(
-          createGiftObject(clampedX, sackY, tossVx, tossVy, flight.scale, rng)
+          createGiftObject(clampedX, sackY, tossVx, tossVy, giftScale, rng)
         );
       }
     }
@@ -860,10 +867,16 @@ export function drawSantaGifts(ctx, giftList, isDark) {
     const sz = g.size;
     const half = sz * 0.5;
 
+    const idleCycle = (g.restFrames + Math.floor((g.idlePhase || 0) * 22)) % 150;
+    const wiggle =
+      g.landed && idleCycle < 26
+        ? Math.sin((idleCycle / 26) * Math.PI * 4) * 0.11
+        : 0;
+
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha));
     ctx.translate(g.x, g.y - half * 0.85);
-    ctx.rotate(g.rot);
+    ctx.rotate(g.rot + wiggle);
 
     // Subtle ground contact shadow when landed
     if (g.landed) {
