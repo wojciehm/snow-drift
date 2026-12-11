@@ -12,14 +12,8 @@ jobs:
   dependabot:
     name: Auto-approve & queue auto-merge for Dependabot
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
+    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
     steps:
-      - name: Fetch Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@v2
-        with:
-          github-token: "${{ secrets.GITHUB_TOKEN }}"
-
       - name: Approve and enable squash auto-merge (waits for required CI & E2E checks)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

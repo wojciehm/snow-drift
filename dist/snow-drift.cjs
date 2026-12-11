@@ -5826,9 +5826,9 @@ var SnowDriftElement = class extends BaseElement {
       const surf = this._visibleSurfaces[s];
       if (surf.shape === "text" || surf.isSticky) continue;
       if (surf.top < Math.max(28, topHeaderBottom + 18) || surf.top > this._h - 44) continue;
-      const minVisX = Math.max(24, surf.left + (surf.minBin + 2) * BIN_PX);
-      const maxVisX = Math.min(this._w - 24, surf.left + (surf.maxBin - 2) * BIN_PX);
-      if (maxVisX - minVisX >= 28) {
+      const minVisX = Math.max(28, surf.left + (surf.minBin + 4) * BIN_PX);
+      const maxVisX = Math.min(this._w - 28, surf.left + (surf.maxBin - 4) * BIN_PX);
+      if (maxVisX - minVisX >= 24) {
         visibleTargets.push({ minX: minVisX, maxX: maxVisX, top: surf.top });
       }
     }

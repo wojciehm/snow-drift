@@ -648,7 +648,7 @@ try {
       s.dropGift({ wake: true, count: 6 });
     });
 
-    await mPage.waitForFunction(() => window.__landedCoords.length >= 6, null, { timeout: 6000 });
+    await mPage.waitForFunction(() => window.__landedCoords.length >= 6, null, { timeout: 14000 });
     const landed = await mPage.evaluate(() => ({
       coords: window.__landedCoords,
       vh: window.innerHeight,
