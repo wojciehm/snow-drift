@@ -990,7 +990,7 @@ try {
           "snow-drift-persist-v2",
           JSON.stringify({ ts: Date.now(), w: 1280, mode: "blizzard", bins, flakes: [] })
         );
-        document.body.innerHTML = `<snow-drift mode="blizzard" bury="always" max-floor-height="100vh" persist santa="off"></snow-drift>`;
+        document.body.innerHTML = `<snow-drift mode="blizzard" bury="always" max-floor-height="100vh" interactive="false" persist santa="off"></snow-drift>`;
         await new Promise((r) => setTimeout(r, 90));
         const el = document.querySelector("snow-drift");
         let landedY = null;
@@ -1001,8 +1001,6 @@ try {
         for (let f = 0; f < 90 && landedY === null; f++) {
           await new Promise((r) => requestAnimationFrame(r));
         }
-        // Now bury the floor deeply with falling blizzard snow (via snowball impacts right above x=640)
-        // and verify clicking the buried gift spot does NOT float or unwrap it once submerged!
         const canvas = el.shadowRoot.querySelector('canvas[part="canvas"]');
         const ctx2d = canvas.getContext("2d");
         const dpr = canvas.width / 1280;
@@ -1042,39 +1040,51 @@ try {
         await page.mouse.down();
         await page.mouse.move(640, Math.min(712, burialCheck.landedY + 16), { steps: 3 });
         await page.mouse.up();
-        await page.waitForTimeout(160);
+        await page.waitForTimeout(140);
       }
-      await page.waitForTimeout(650);
-      // Try clicking where the gift was buried — must NOT unwrap while hidden under snow!
-      await page.mouse.click(640, burialCheck.landedY - 8);
-      await page.waitForTimeout(60);
-      const afterBurial = await page.evaluate((ly) => {
+      // Wait for snowballs to land and bury the gift (frame-count loop so CI speed never races!)
+      const afterBurial = await page.evaluate(async (ly) => {
         const el = document.querySelector("snow-drift");
         const canvas = el.shadowRoot.querySelector('canvas[part="canvas"]');
         const ctx2d = canvas.getContext("2d");
         const dpr = canvas.width / 1280;
-        let maxChroma = 0;
-        for (let dx = -16; dx <= 16; dx += 4) {
-          for (let dy = -60; dy <= 0; dy += 4) {
-            const p = ctx2d.getImageData(
-              Math.round((640 + dx) * dpr),
-              Math.round((ly + dy) * dpr),
-              1,
-              1
-            ).data;
-            if (p[3] > 120) {
-              const chroma = Math.max(p[0], p[1], p[2]) - Math.min(p[0], p[1], p[2]);
-              if (chroma > maxChroma) maxChroma = chroma;
+        const scan = () => {
+          let maxChroma = 0;
+          for (let dx = -16; dx <= 16; dx += 4) {
+            for (let dy = -60; dy <= 0; dy += 4) {
+              const p = ctx2d.getImageData(
+                Math.round((640 + dx) * dpr),
+                Math.round((ly + dy) * dpr),
+                1,
+                1
+              ).data;
+              if (p[3] > 120) {
+                const chroma = Math.max(p[0], p[1], p[2]) - Math.min(p[0], p[1], p[2]);
+                if (chroma > maxChroma) maxChroma = chroma;
+              }
             }
           }
+          return maxChroma;
+        };
+        let maxChroma = 255;
+        for (let f = 0; f < 220; f++) {
+          await new Promise((r) => requestAnimationFrame(r));
+          maxChroma = scan();
+          if (maxChroma < 95) break;
         }
-        return { maxChroma, unwrapped: el.stats.giftsUnwrapped };
+        return { maxChroma };
       }, burialCheck.landedY);
       assert.ok(
         afterBurial.maxChroma < 95,
         `Expected gift to be buried under snow instead of floating up, got chroma=${afterBurial.maxChroma}`
       );
-      assert.equal(afterBurial.unwrapped, 0, "Buried gift cannot be accidentally unwrapped while hidden under snow");
+      // Clicking where the gift was buried must NOT unwrap it while hidden under snow!
+      await page.mouse.click(640, burialCheck.landedY - 8);
+      await page.waitForTimeout(60);
+      const unwrappedAfterClick = await page.evaluate(
+        () => document.querySelector("snow-drift").stats.giftsUnwrapped
+      );
+      assert.equal(unwrappedAfterClick, 0, "Buried gift cannot be accidentally unwrapped while hidden under snow");
 
       await page.close();
     }

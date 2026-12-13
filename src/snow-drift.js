@@ -2832,6 +2832,7 @@ export class SnowDriftElement extends BaseElement {
         // Cursor brush or warm cursor sweeps accumulated snow off a buried gift
         if (
           g.snowCap > 0 &&
+          (this._interactiveEnabled || warmCursor) &&
           this._mouseX > -100 &&
           Math.hypot(this._mouseX - g.x, this._mouseY - (g.y - g.size * 0.5)) <
             (warmCursor ? 64 : 44)

@@ -7901,7 +7901,7 @@ var SnowDriftElement = class extends BaseElement {
         } else if (g.snowCap > 0) {
           g.snowCap = Math.max(0, g.snowCap - 0.025);
         }
-        if (g.snowCap > 0 && this._mouseX > -100 && Math.hypot(this._mouseX - g.x, this._mouseY - (g.y - g.size * 0.5)) < (warmCursor ? 64 : 44)) {
+        if (g.snowCap > 0 && (this._interactiveEnabled || warmCursor) && this._mouseX > -100 && Math.hypot(this._mouseX - g.x, this._mouseY - (g.y - g.size * 0.5)) < (warmCursor ? 64 : 44)) {
           g.snowCap = Math.max(0, g.snowCap - (warmCursor ? 0.14 : 0.08));
         }
         if (g.surfaceEl) {
