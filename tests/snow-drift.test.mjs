@@ -996,4 +996,9 @@ test("Gift slope physics, buried-snow bird avoidance, and Rudolph defrost modes 
   buriedGift.burial = buriedGift.size * 0.4; // peeking out of snow!
   drawSantaGifts(mockCtx, [buriedGift], true);
   assert.equal(drawCalls, 1, "Partially buried gift still renders so top & bow peek out of snow");
+
+  buriedGift.burial = 0;
+  buriedGift.snowCap = 1.0; // snowed-over on a capped 50vh drift or card!
+  drawSantaGifts(mockCtx, [buriedGift], true);
+  assert.equal(drawCalls, 1, "Completely snowed-over gift (snowCap=1) is hidden into the drift");
 });

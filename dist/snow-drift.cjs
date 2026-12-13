@@ -623,6 +623,7 @@ function createGiftObject(x, y, vx, vy, scale = 1, rng = Math.random) {
     localXOffset: 0,
     localYOffset: 0,
     burial: 0,
+    snowCap: 0,
     restFrames: 0,
     maxRestFrames: 950 + Math.floor(rng() * 400),
     alpha: 1
@@ -1175,17 +1176,19 @@ function drawSantaGifts(ctx, giftList, isDark) {
     const g = giftList[i];
     const sz = g.size;
     const burial = g.landed ? Math.max(0, g.burial || 0) : 0;
-    if (burial >= sz * 1.15) continue;
+    const snowCap = g.landed ? Math.max(0, Math.min(1, g.snowCap || 0)) : 0;
+    if (burial >= sz * 1.15 || snowCap >= 0.99) continue;
     const half = sz * 0.5;
-    const rolling = g.landed && burial <= 3 && Math.abs(g.vx || 0) > 0.06;
+    const rolling = g.landed && burial <= 3 && snowCap < 0.15 && Math.abs(g.vx || 0) > 0.06;
     const idleCycle = (g.restFrames + Math.floor((g.idlePhase || 0) * 22)) % 150;
-    const wiggle = g.landed && burial <= 2.5 && !rolling && idleCycle < 26 ? Math.sin(idleCycle / 26 * Math.PI * 4) * 0.11 : 0;
+    const wiggle = g.landed && burial <= 2.5 && snowCap < 0.15 && !rolling && idleCycle < 26 ? Math.sin(idleCycle / 26 * Math.PI * 4) * 0.11 : 0;
     const cornerLift = rolling ? Math.abs(Math.sin(g.rot * 2)) * sz * 0.14 : 0;
+    const snowSink = snowCap > 0.25 ? (snowCap - 0.25) / 0.75 * (sz * 1.15) : 0;
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha));
-    ctx.translate(g.x, g.y - half * 0.85 - cornerLift);
+    ctx.translate(g.x, g.y - half * 0.85 - cornerLift + snowSink);
     ctx.rotate(g.rot + wiggle);
-    if (g.landed && burial <= 2) {
+    if (g.landed && burial <= 2 && snowCap < 0.25) {
       ctx.fillStyle = isDark ? "rgba(2, 6, 23, 0.38)" : "rgba(15, 23, 42, 0.18)";
       ctx.beginPath();
       ctx.ellipse(0, half + 0.8, half * 1.05, 2.2, 0, 0, Math.PI * 2);
@@ -1213,6 +1216,19 @@ function drawSantaGifts(ctx, giftList, isDark) {
     ctx.beginPath();
     ctx.ellipse(sz * 0.2, -half - 2.3, sz * 0.2, sz * 0.13, 0.35, 0, Math.PI * 2);
     ctx.stroke();
+    if (snowCap > 0.04) {
+      const capFrac = Math.min(1, snowCap / 0.55);
+      const capH = sz * (0.09 + 0.19 * capFrac);
+      const drapeY = -half + sz * (0.14 + 0.34 * capFrac);
+      ctx.fillStyle = isDark ? "rgba(236, 246, 255, 0.96)" : "rgba(214, 232, 250, 0.97)";
+      ctx.beginPath();
+      ctx.moveTo(-half - 1.4, drapeY);
+      ctx.quadraticCurveTo(-half - 1.2, -half - capH * 0.5, 0, -half - capH);
+      ctx.quadraticCurveTo(half + 1.2, -half - capH * 0.5, half + 1.4, drapeY);
+      ctx.quadraticCurveTo(0, drapeY + 1.8, -half - 1.4, drapeY);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
   }
 }
@@ -7776,7 +7792,7 @@ var SnowDriftElement = class extends BaseElement {
   _pushGift(g) {
     if (this._santaGifts.length >= MAX_GIFTS) {
       const buriedIdx = this._santaGifts.findIndex(
-        (item) => item.landed && (item.burial || 0) >= item.size
+        (item) => item.landed && ((item.burial || 0) >= item.size || (item.snowCap || 0) >= 0.99)
       );
       if (buriedIdx !== -1) this._santaGifts.splice(buriedIdx, 1);
       else {
@@ -7804,7 +7820,9 @@ var SnowDriftElement = class extends BaseElement {
     let bestD2 = Infinity;
     for (let g = this._santaGifts.length - 1; g >= 0; g--) {
       const gift = this._santaGifts[g];
-      if (gift.landed && (gift.burial || 0) > gift.size * 0.8) continue;
+      if (gift.landed && ((gift.burial || 0) > gift.size * 0.8 || (gift.snowCap || 0) > 0.82)) {
+        continue;
+      }
       if (!isTap) {
         const minRest = isTouch ? 8 : 16;
         if (!gift.landed || gift.restFrames < minRest) continue;
@@ -7863,6 +7881,10 @@ var SnowDriftElement = class extends BaseElement {
     const isMobile = this._isMobileViewport;
     const sideMargin = isMobile ? 20 : 14;
     const halfPi = Math.PI * 0.5;
+    const cfg = modeConfig(this._currentMode);
+    const ambientThaw = this._thawMode === "ambient";
+    const warmCursor = this._thawMode === "cursor" || ambientThaw;
+    const snowAccumRate = ambientThaw ? -8e-3 : 24e-4 * cfg.depositMult;
     for (let i = this._santaGifts.length - 1; i >= 0; i--) {
       const g = this._santaGifts[i];
       if (g.landed) {
@@ -7873,6 +7895,14 @@ var SnowDriftElement = class extends BaseElement {
             this._santaGifts.splice(i, 1);
             continue;
           }
+        }
+        if (Math.abs(g.vx || 0) < 0.12) {
+          g.snowCap = Math.max(0, Math.min(1, (g.snowCap || 0) + snowAccumRate));
+        } else if (g.snowCap > 0) {
+          g.snowCap = Math.max(0, g.snowCap - 0.025);
+        }
+        if (g.snowCap > 0 && this._mouseX > -100 && Math.hypot(this._mouseX - g.x, this._mouseY - (g.y - g.size * 0.5)) < (warmCursor ? 64 : 44)) {
+          g.snowCap = Math.max(0, g.snowCap - (warmCursor ? 0.14 : 0.08));
         }
         if (g.surfaceEl) {
           if (!g.surfaceEl.isConnected) {
@@ -7905,7 +7935,7 @@ var SnowDriftElement = class extends BaseElement {
               floorSnowY0 = this._h - this._bottomBins[fb0] + 1;
             }
             g.burial = Math.max(0, g.y - Math.min(cardSnowY0, floorSnowY0));
-            if (g.burial > 3.5) {
+            if (g.burial > 3.5 || (g.snowCap || 0) > 0.25) {
               g.vx = 0;
               g.vrot = 0;
             } else {
@@ -7984,7 +8014,7 @@ var SnowDriftElement = class extends BaseElement {
           const rawSnowY0 = this._h - this._bottomBins[fb0] + 1;
           const snowY0 = isMobile ? Math.min(rawSnowY0, this._h - 8) : rawSnowY0;
           g.burial = Math.max(0, g.y - snowY0);
-          if (g.burial > 3.5) {
+          if (g.burial > 3.5 || (g.snowCap || 0) > 0.25) {
             g.vx = 0;
             g.vrot = 0;
           } else {
@@ -8113,8 +8143,11 @@ var SnowDriftElement = class extends BaseElement {
           g.surfaceEl = hitSurf.el || null;
           g.isSticky = Boolean(hitSurf.isSticky);
           g.localXOffset = g.x - hitSurf.left;
+          const cardPowder = hitSurf.bins[Math.max(hitSurf.minBin, Math.min(hitSurf.maxBin, Math.round(g.localXOffset / BIN_PX)))] || 0;
+          g.y += Math.min(3.5, cardPowder * 0.15);
           g.localYOffset = g.y - hitSurf.top;
           g.burial = 0;
+          g.snowCap = 0;
           g.vx = Math.abs(hitSlope) > 0.055 ? g.vx * 0.52 + hitSlope * 1.15 : g.vx * 0.18;
           g.vy = 0;
           g.vrot = 0;
@@ -8148,8 +8181,10 @@ var SnowDriftElement = class extends BaseElement {
           g.landed = true;
           g.surfaceEl = null;
           g.isSticky = true;
-          g.y = groundY + 1;
+          const floorPowder = this._bottomBins[gBin] || 0;
+          g.y = groundY + 1 + Math.min(4.5, floorPowder * 0.08);
           g.burial = 0;
+          g.snowCap = 0;
           g.vx = Math.abs(floorSlope) > 0.045 ? g.vx * 0.55 + floorSlope * 1.2 : g.vx * 0.18;
           g.vy = 0;
           g.vrot = 0;
@@ -8172,10 +8207,10 @@ var SnowDriftElement = class extends BaseElement {
     const nGifts = this._santaGifts.length;
     for (let a = 0; a < nGifts; a++) {
       const ga = this._santaGifts[a];
-      if (!ga.landed || ga.surfaceEl || (ga.burial || 0) > 3) continue;
+      if (!ga.landed || ga.surfaceEl || (ga.burial || 0) > 3 || (ga.snowCap || 0) > 0.25) continue;
       for (let b = a + 1; b < nGifts; b++) {
         const gb = this._santaGifts[b];
-        if (!gb.landed || gb.surfaceEl || (gb.burial || 0) > 3) continue;
+        if (!gb.landed || gb.surfaceEl || (gb.burial || 0) > 3 || (gb.snowCap || 0) > 0.25) continue;
         if (Math.abs(ga.y - gb.y) > 18) continue;
         const minSep = (ga.size + gb.size) * 0.46;
         const dx = gb.x - ga.x;

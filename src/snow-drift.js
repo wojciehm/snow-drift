@@ -2693,7 +2693,7 @@ export class SnowDriftElement extends BaseElement {
   _pushGift(g) {
     if (this._santaGifts.length >= MAX_GIFTS) {
       const buriedIdx = this._santaGifts.findIndex(
-        (item) => item.landed && (item.burial || 0) >= item.size
+        (item) => item.landed && ((item.burial || 0) >= item.size || (item.snowCap || 0) >= 0.99)
       );
       if (buriedIdx !== -1) this._santaGifts.splice(buriedIdx, 1);
       else {
@@ -2729,7 +2729,12 @@ export class SnowDriftElement extends BaseElement {
 
     for (let g = this._santaGifts.length - 1; g >= 0; g--) {
       const gift = this._santaGifts[g];
-      if (gift.landed && (gift.burial || 0) > gift.size * 0.8) continue;
+      if (
+        gift.landed &&
+        ((gift.burial || 0) > gift.size * 0.8 || (gift.snowCap || 0) > 0.82)
+      ) {
+        continue;
+      }
       if (!isTap) {
         const minRest = isTouch ? 8 : 16;
         if (!gift.landed || gift.restFrames < minRest) continue;
@@ -2801,6 +2806,10 @@ export class SnowDriftElement extends BaseElement {
     const isMobile = this._isMobileViewport;
     const sideMargin = isMobile ? 20 : 14;
     const halfPi = Math.PI * 0.5;
+    const cfg = modeConfig(this._currentMode);
+    const ambientThaw = this._thawMode === "ambient";
+    const warmCursor = this._thawMode === "cursor" || ambientThaw;
+    const snowAccumRate = ambientThaw ? -0.008 : 0.0024 * cfg.depositMult;
 
     for (let i = this._santaGifts.length - 1; i >= 0; i--) {
       const g = this._santaGifts[i];
@@ -2812,6 +2821,22 @@ export class SnowDriftElement extends BaseElement {
             this._santaGifts.splice(i, 1);
             continue;
           }
+        }
+        // Fallen snow accumulates directly on top of resting gifts (even on capped 50vh drifts/cards!)
+        if (Math.abs(g.vx || 0) < 0.12) {
+          g.snowCap = Math.max(0, Math.min(1, (g.snowCap || 0) + snowAccumRate));
+        } else if (g.snowCap > 0) {
+          // Rolling shakes loose powder off the box
+          g.snowCap = Math.max(0, g.snowCap - 0.025);
+        }
+        // Cursor brush or warm cursor sweeps accumulated snow off a buried gift
+        if (
+          g.snowCap > 0 &&
+          this._mouseX > -100 &&
+          Math.hypot(this._mouseX - g.x, this._mouseY - (g.y - g.size * 0.5)) <
+            (warmCursor ? 64 : 44)
+        ) {
+          g.snowCap = Math.max(0, g.snowCap - (warmCursor ? 0.14 : 0.08));
         }
         if (g.surfaceEl) {
           if (!g.surfaceEl.isConnected) {
@@ -2845,7 +2870,7 @@ export class SnowDriftElement extends BaseElement {
             }
             g.burial = Math.max(0, g.y - Math.min(cardSnowY0, floorSnowY0));
 
-            if (g.burial > 3.5) {
+            if (g.burial > 3.5 || (g.snowCap || 0) > 0.25) {
               // Snow piled around/over the gift — pinned in place, never floats up!
               g.vx = 0;
               g.vrot = 0;
@@ -2931,7 +2956,7 @@ export class SnowDriftElement extends BaseElement {
           const snowY0 = isMobile ? Math.min(rawSnowY0, this._h - 8) : rawSnowY0;
           g.burial = Math.max(0, g.y - snowY0);
 
-          if (g.burial > 3.5) {
+          if (g.burial > 3.5 || (g.snowCap || 0) > 0.25) {
             // Fresh snow has fallen over the gift — buried and pinned in place!
             g.vx = 0;
             g.vrot = 0;
@@ -3077,8 +3102,11 @@ export class SnowDriftElement extends BaseElement {
           g.surfaceEl = hitSurf.el || null;
           g.isSticky = Boolean(hitSurf.isSticky);
           g.localXOffset = g.x - hitSurf.left;
+          const cardPowder = hitSurf.bins[Math.max(hitSurf.minBin, Math.min(hitSurf.maxBin, Math.round(g.localXOffset / BIN_PX)))] || 0;
+          g.y += Math.min(3.5, cardPowder * 0.15);
           g.localYOffset = g.y - hitSurf.top;
           g.burial = 0;
+          g.snowCap = 0;
           g.vx = Math.abs(hitSlope) > 0.055 ? g.vx * 0.52 + hitSlope * 1.15 : g.vx * 0.18;
           g.vy = 0;
           g.vrot = 0;
@@ -3115,8 +3143,10 @@ export class SnowDriftElement extends BaseElement {
           g.landed = true;
           g.surfaceEl = null;
           g.isSticky = true;
-          g.y = groundY + 1;
+          const floorPowder = this._bottomBins[gBin] || 0;
+          g.y = groundY + 1 + Math.min(4.5, floorPowder * 0.08);
           g.burial = 0;
+          g.snowCap = 0;
           g.vx = Math.abs(floorSlope) > 0.045 ? g.vx * 0.55 + floorSlope * 1.2 : g.vx * 0.18;
           g.vy = 0;
           g.vrot = 0;
@@ -3141,10 +3171,10 @@ export class SnowDriftElement extends BaseElement {
     const nGifts = this._santaGifts.length;
     for (let a = 0; a < nGifts; a++) {
       const ga = this._santaGifts[a];
-      if (!ga.landed || ga.surfaceEl || (ga.burial || 0) > 3) continue;
+      if (!ga.landed || ga.surfaceEl || (ga.burial || 0) > 3 || (ga.snowCap || 0) > 0.25) continue;
       for (let b = a + 1; b < nGifts; b++) {
         const gb = this._santaGifts[b];
-        if (!gb.landed || gb.surfaceEl || (gb.burial || 0) > 3) continue;
+        if (!gb.landed || gb.surfaceEl || (gb.burial || 0) > 3 || (gb.snowCap || 0) > 0.25) continue;
         if (Math.abs(ga.y - gb.y) > 18) continue;
         const minSep = (ga.size + gb.size) * 0.46;
         const dx = gb.x - ga.x;

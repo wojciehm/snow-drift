@@ -309,6 +309,7 @@ export function createGiftObject(x, y, vx, vy, scale = 1, rng = Math.random) {
     localXOffset: 0,
     localYOffset: 0,
     burial: 0,
+    snowCap: 0,
     restFrames: 0,
     maxRestFrames: 950 + Math.floor(rng() * 400),
     alpha: 1,
@@ -1012,26 +1013,29 @@ export function drawSantaGifts(ctx, giftList, isDark) {
     const g = giftList[i];
     const sz = g.size;
     const burial = g.landed ? Math.max(0, g.burial || 0) : 0;
-    // Completely submerged under accumulated snow — hidden until dug out or thawed!
-    if (burial >= sz * 1.15) continue;
+    const snowCap = g.landed ? Math.max(0, Math.min(1, g.snowCap || 0)) : 0;
+    // Completely submerged under rising snowbank or blanketed in fallen snow — hidden until dug out!
+    if (burial >= sz * 1.15 || snowCap >= 0.99) continue;
     const half = sz * 0.5;
 
-    const rolling = g.landed && burial <= 3 && Math.abs(g.vx || 0) > 0.06;
+    const rolling = g.landed && burial <= 3 && snowCap < 0.15 && Math.abs(g.vx || 0) > 0.06;
     const idleCycle = (g.restFrames + Math.floor((g.idlePhase || 0) * 22)) % 150;
     const wiggle =
-      g.landed && burial <= 2.5 && !rolling && idleCycle < 26
+      g.landed && burial <= 2.5 && snowCap < 0.15 && !rolling && idleCycle < 26
         ? Math.sin((idleCycle / 26) * Math.PI * 4) * 0.11
         : 0;
     // Square box lifts slightly on its corners while tumbling down a snow slope
     const cornerLift = rolling ? Math.abs(Math.sin(g.rot * 2)) * sz * 0.14 : 0;
+    // As fallen snow piles onto a gift resting on a capped drift/card, it gradually settles down into the snow
+    const snowSink = snowCap > 0.25 ? ((snowCap - 0.25) / 0.75) * (sz * 1.15) : 0;
 
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha));
-    ctx.translate(g.x, g.y - half * 0.85 - cornerLift);
+    ctx.translate(g.x, g.y - half * 0.85 - cornerLift + snowSink);
     ctx.rotate(g.rot + wiggle);
 
     // Subtle ground contact shadow when resting exposed on snow
-    if (g.landed && burial <= 2) {
+    if (g.landed && burial <= 2 && snowCap < 0.25) {
       ctx.fillStyle = isDark ? "rgba(2, 6, 23, 0.38)" : "rgba(15, 23, 42, 0.18)";
       ctx.beginPath();
       ctx.ellipse(0, half + 0.8, half * 1.05, 2.2, 0, 0, Math.PI * 2);
@@ -1064,6 +1068,21 @@ export function drawSantaGifts(ctx, giftList, isDark) {
     ctx.beginPath();
     ctx.ellipse(sz * 0.2, -half - 2.3, sz * 0.2, sz * 0.13, 0.35, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Cute soft snow pillow accumulating on the gift lid as it gets snowed under
+    if (snowCap > 0.04) {
+      const capFrac = Math.min(1, snowCap / 0.55);
+      const capH = sz * (0.09 + 0.19 * capFrac);
+      const drapeY = -half + sz * (0.14 + 0.34 * capFrac);
+      ctx.fillStyle = isDark ? "rgba(236, 246, 255, 0.96)" : "rgba(214, 232, 250, 0.97)";
+      ctx.beginPath();
+      ctx.moveTo(-half - 1.4, drapeY);
+      ctx.quadraticCurveTo(-half - 1.2, -half - capH * 0.5, 0, -half - capH);
+      ctx.quadraticCurveTo(half + 1.2, -half - capH * 0.5, half + 1.4, drapeY);
+      ctx.quadraticCurveTo(0, drapeY + 1.8, -half - 1.4, drapeY);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     ctx.restore();
   }
