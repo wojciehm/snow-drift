@@ -307,6 +307,8 @@ export function createGiftObject(x, y, vx, vy, scale = 1, rng = Math.random) {
     surfaceEl: null,
     isSticky: false,
     localXOffset: 0,
+    localYOffset: 0,
+    burial: 0,
     restFrames: 0,
     maxRestFrames: 950 + Math.floor(rng() * 400),
     alpha: 1,
@@ -1009,12 +1011,15 @@ export function drawSantaGifts(ctx, giftList, isDark) {
   for (let i = 0; i < giftList.length; i++) {
     const g = giftList[i];
     const sz = g.size;
+    const burial = g.landed ? Math.max(0, g.burial || 0) : 0;
+    // Completely submerged under accumulated snow — hidden until dug out or thawed!
+    if (burial >= sz * 1.15) continue;
     const half = sz * 0.5;
 
-    const rolling = g.landed && Math.abs(g.vx || 0) > 0.06;
+    const rolling = g.landed && burial <= 3 && Math.abs(g.vx || 0) > 0.06;
     const idleCycle = (g.restFrames + Math.floor((g.idlePhase || 0) * 22)) % 150;
     const wiggle =
-      g.landed && !rolling && idleCycle < 26
+      g.landed && burial <= 2.5 && !rolling && idleCycle < 26
         ? Math.sin((idleCycle / 26) * Math.PI * 4) * 0.11
         : 0;
     // Square box lifts slightly on its corners while tumbling down a snow slope
@@ -1025,8 +1030,8 @@ export function drawSantaGifts(ctx, giftList, isDark) {
     ctx.translate(g.x, g.y - half * 0.85 - cornerLift);
     ctx.rotate(g.rot + wiggle);
 
-    // Subtle ground contact shadow when landed
-    if (g.landed) {
+    // Subtle ground contact shadow when resting exposed on snow
+    if (g.landed && burial <= 2) {
       ctx.fillStyle = isDark ? "rgba(2, 6, 23, 0.38)" : "rgba(15, 23, 42, 0.18)";
       ctx.beginPath();
       ctx.ellipse(0, half + 0.8, half * 1.05, 2.2, 0, 0, Math.PI * 2);

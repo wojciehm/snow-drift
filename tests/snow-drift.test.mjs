@@ -35,6 +35,8 @@ import {
   normalizeSantaDefrost,
   getRudolphNoseCoords,
   getSleighTailX,
+  createGiftObject,
+  drawSantaGifts,
   createSantaFlight,
   rescheduleFlightGifts,
   stepSantaFlight,
@@ -970,4 +972,28 @@ test("Gift slope physics, buried-snow bird avoidance, and Rudolph defrost modes 
   assert.equal(synth._customSrcUrl, "");
   synth.destroy();
   assert.equal(synth.ctx, null);
+
+  // 6. Buried gifts are skipped during drawSantaGifts once fully submerged under snow
+  const buriedGift = createGiftObject(100, 400, 0, 0, 1, () => 0.2);
+  buriedGift.landed = true;
+  buriedGift.burial = buriedGift.size * 1.25;
+  let drawCalls = 0;
+  const mockCtx = {
+    save: () => { drawCalls++; },
+    restore: () => {},
+    translate: () => {},
+    rotate: () => {},
+    beginPath: () => {},
+    ellipse: () => {},
+    rect: () => {},
+    fill: () => {},
+    fillRect: () => {},
+    stroke: () => {},
+  };
+  drawSantaGifts(mockCtx, [buriedGift], true);
+  assert.equal(drawCalls, 0, "Completely buried gift is not drawn on top of snow");
+
+  buriedGift.burial = buriedGift.size * 0.4; // peeking out of snow!
+  drawSantaGifts(mockCtx, [buriedGift], true);
+  assert.equal(drawCalls, 1, "Partially buried gift still renders so top & bow peek out of snow");
 });

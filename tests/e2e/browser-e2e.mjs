@@ -982,6 +982,100 @@ try {
         `Expected plow mode to melt snow above Santa's altitude, got alpha=${plowCheck.clearedSkyAlpha}`
       );
 
+      // 4. Verify gifts get buried by rising snow instead of floating up on top of the snowbank!
+      const burialCheck = await page.evaluate(async () => {
+        document.body.innerHTML = "";
+        const bins = new Array(257).fill(60);
+        sessionStorage.setItem(
+          "snow-drift-persist-v2",
+          JSON.stringify({ ts: Date.now(), w: 1280, mode: "blizzard", bins, flakes: [] })
+        );
+        document.body.innerHTML = `<snow-drift mode="blizzard" bury="always" max-floor-height="100vh" persist santa="off"></snow-drift>`;
+        await new Promise((r) => setTimeout(r, 90));
+        const el = document.querySelector("snow-drift");
+        let landedY = null;
+        el.addEventListener("snow-drift:gift", (e) => {
+          if (e.detail.action === "landed") landedY = e.detail.y;
+        });
+        el.dropGift({ wake: true, x: 640, y: 610, count: 1 });
+        for (let f = 0; f < 90 && landedY === null; f++) {
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+        // Now bury the floor deeply with falling blizzard snow (via snowball impacts right above x=640)
+        // and verify clicking the buried gift spot does NOT float or unwrap it once submerged!
+        const canvas = el.shadowRoot.querySelector('canvas[part="canvas"]');
+        const ctx2d = canvas.getContext("2d");
+        const dpr = canvas.width / 1280;
+        const sampleRedness = (cx, cy) => {
+          let maxChroma = 0;
+          for (let dx = -12; dx <= 12; dx += 4) {
+            for (let dy = -20; dy <= 0; dy += 4) {
+              const p = ctx2d.getImageData(
+                Math.round((cx + dx) * dpr),
+                Math.round((cy + dy) * dpr),
+                1,
+                1
+              ).data;
+              if (p[3] > 120) {
+                const chroma = Math.max(p[0], p[1], p[2]) - Math.min(p[0], p[1], p[2]);
+                if (chroma > maxChroma) maxChroma = chroma;
+              }
+            }
+          }
+          return maxChroma;
+        };
+        const chromaExposed = sampleRedness(640, landedY);
+        const snowPx = ctx2d.getImageData(Math.round(320 * dpr), Math.round(700 * dpr), 1, 1).data;
+        const snowBaselineChroma = Math.max(snowPx[0], snowPx[1], snowPx[2]) - Math.min(snowPx[0], snowPx[1], snowPx[2]);
+        return { landedY, chromaExposed, snowBaselineChroma };
+      });
+      assert.ok(burialCheck.landedY !== null && burialCheck.landedY > 640, `Expected gift to land near y=660, got ${burialCheck.landedY}`);
+      assert.ok(
+        burialCheck.chromaExposed > 95,
+        `Expected vivid exposed gift right after landing, got chroma=${burialCheck.chromaExposed}`
+      );
+
+      // Drag-throw snowballs straight onto bottomBins at x=640 to pile fresh snow ON TOP of the gift!
+      await page.evaluate(() => document.querySelector("snow-drift").setAttribute("snowballs", "true"));
+      for (let b = 0; b < 8; b++) {
+        await page.mouse.move(560, 540);
+        await page.mouse.down();
+        await page.mouse.move(640, Math.min(712, burialCheck.landedY + 16), { steps: 3 });
+        await page.mouse.up();
+        await page.waitForTimeout(160);
+      }
+      await page.waitForTimeout(650);
+      // Try clicking where the gift was buried — must NOT unwrap while hidden under snow!
+      await page.mouse.click(640, burialCheck.landedY - 8);
+      await page.waitForTimeout(60);
+      const afterBurial = await page.evaluate((ly) => {
+        const el = document.querySelector("snow-drift");
+        const canvas = el.shadowRoot.querySelector('canvas[part="canvas"]');
+        const ctx2d = canvas.getContext("2d");
+        const dpr = canvas.width / 1280;
+        let maxChroma = 0;
+        for (let dx = -16; dx <= 16; dx += 4) {
+          for (let dy = -60; dy <= 0; dy += 4) {
+            const p = ctx2d.getImageData(
+              Math.round((640 + dx) * dpr),
+              Math.round((ly + dy) * dpr),
+              1,
+              1
+            ).data;
+            if (p[3] > 120) {
+              const chroma = Math.max(p[0], p[1], p[2]) - Math.min(p[0], p[1], p[2]);
+              if (chroma > maxChroma) maxChroma = chroma;
+            }
+          }
+        }
+        return { maxChroma, unwrapped: el.stats.giftsUnwrapped };
+      }, burialCheck.landedY);
+      assert.ok(
+        afterBurial.maxChroma < 95,
+        `Expected gift to be buried under snow instead of floating up, got chroma=${afterBurial.maxChroma}`
+      );
+      assert.equal(afterBurial.unwrapped, 0, "Buried gift cannot be accidentally unwrapped while hidden under snow");
+
       await page.close();
     }
   );
