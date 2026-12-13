@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v2.2.1 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v2.2.2 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -7898,10 +7898,10 @@ var SnowDriftElement = class extends BaseElement {
             continue;
           }
         }
-        if (Math.abs(g.vx || 0) < 0.45) {
+        if (Math.abs(g.vx || 0) < 0.35) {
           g.snowCap = Math.max(0, Math.min(1, (g.snowCap || 0) + snowAccumRate));
         } else if (g.snowCap > 0) {
-          g.snowCap = Math.max(0, g.snowCap - 0.02);
+          g.snowCap = Math.max(0, g.snowCap - 0.03);
         }
         if (g.snowCap > 0 && (this._interactiveEnabled || warmCursor) && this._mouseX > -100 && Math.hypot(this._mouseX - g.x, this._mouseY - (g.y - g.size * 0.5)) < (warmCursor ? 64 : 44)) {
           g.snowCap = Math.max(0, g.snowCap - (warmCursor ? 0.14 : 0.08));
@@ -7937,15 +7937,15 @@ var SnowDriftElement = class extends BaseElement {
               floorSnowY0 = this._h - this._bottomBins[fb0] + 1;
             }
             g.burial = Math.max(0, g.y - Math.min(cardSnowY0, floorSnowY0));
-            if (g.burial > 3.5 || (g.snowCap || 0) > 0.25) {
+            if (g.burial > 7 || (g.snowCap || 0) > 0.55) {
               g.vx = 0;
               g.vrot = 0;
             } else {
               const slope = sampleSurfaceSlope(hostSurf, curB, BIN_PX);
-              if (Math.abs(slope) > 0.055 || Math.abs(g.vx) > 0.05) {
+              if (Math.abs(slope) > 0.045 || Math.abs(g.vx) > 0.05) {
                 const nextVx = Math.max(
-                  -4.2,
-                  Math.min(4.2, (g.vx + slope * 0.34) * 0.9)
+                  -4.8,
+                  Math.min(4.8, (g.vx + slope * 0.68) * 0.945)
                 );
                 const nextLocalX = g.localXOffset + nextVx;
                 const nextB = Math.max(
@@ -7953,8 +7953,8 @@ var SnowDriftElement = class extends BaseElement {
                   Math.min(hostSurf.maxBin, Math.round(nextLocalX / BIN_PX))
                 );
                 const nextCardY = baseSurfaceY(hostSurf, nextB, BIN_PX) - hostSurf.bins[nextB] + 1;
-                if (nextCardY >= g.y - 3.5) {
-                  g.vx = Math.abs(nextVx) < 0.035 && Math.abs(slope) <= 0.055 ? 0 : nextVx;
+                if (nextCardY >= g.y - 5.5) {
+                  g.vx = Math.abs(nextVx) < 0.035 && Math.abs(slope) <= 0.045 ? 0 : nextVx;
                   g.localXOffset = nextLocalX;
                   g.rot += g.vx / Math.max(6, g.size * 0.52);
                 } else {
@@ -8016,15 +8016,15 @@ var SnowDriftElement = class extends BaseElement {
           const rawSnowY0 = this._h - this._bottomBins[fb0] + 1;
           const snowY0 = isMobile ? Math.min(rawSnowY0, this._h - 8) : rawSnowY0;
           g.burial = Math.max(0, g.y - snowY0);
-          if (g.burial > 3.5 || (g.snowCap || 0) > 0.25) {
+          if (g.burial > 7 || (g.snowCap || 0) > 0.55) {
             g.vx = 0;
             g.vrot = 0;
           } else {
             const slope = sampleFloorSlope(this._bottomBins, fb0, BIN_PX);
-            if (Math.abs(slope) > 0.045 || Math.abs(g.vx) > 0.05) {
+            if (Math.abs(slope) > 0.035 || Math.abs(g.vx) > 0.05) {
               const nextVx = Math.max(
-                -4.6,
-                Math.min(4.6, (g.vx + slope * 0.36) * 0.91)
+                -5.4,
+                Math.min(5.4, (g.vx + slope * 0.78) * 0.955)
               );
               let nextX = g.x + nextVx;
               let bouncedVx = nextVx;
@@ -8041,18 +8041,18 @@ var SnowDriftElement = class extends BaseElement {
               );
               const rawNextY = this._h - this._bottomBins[nextFb] + 1;
               const nextSnowY = isMobile ? Math.min(rawNextY, this._h - 8) : rawNextY;
-              if (nextSnowY >= g.y - 3.5) {
-                g.vx = Math.abs(bouncedVx) < 0.035 && Math.abs(slope) <= 0.045 ? 0 : bouncedVx;
+              if (nextSnowY >= g.y - 5.5) {
+                g.vx = Math.abs(bouncedVx) < 0.035 && Math.abs(slope) <= 0.035 ? 0 : bouncedVx;
                 g.x = nextX;
                 g.rot += g.vx / Math.max(6, g.size * 0.52);
-                if (Math.abs(g.vx) > 0.65 && Math.random() < 0.16 && this._chunks.length < MAX_CHUNKS) {
+                if (Math.abs(g.vx) > 0.75 && Math.random() < 0.22 && this._chunks.length < MAX_CHUNKS) {
                   this._chunks.push({
                     x: g.x - Math.sign(g.vx) * g.size * 0.35,
                     y: g.y - 2,
-                    r: 1.1 + Math.random() * 1.1,
+                    r: 1.2 + Math.random() * 1.2,
                     vx: -g.vx * 0.25 + (-0.3 + Math.random() * 0.6),
-                    vy: -0.7 - Math.random() * 0.6,
-                    alpha: 0.72,
+                    vy: -0.9 - Math.random() * 0.7,
+                    alpha: 0.78,
                     originEl: null
                   });
                 }
@@ -8133,10 +8133,10 @@ var SnowDriftElement = class extends BaseElement {
           }
         }
         if (hitSurf) {
-          if (g.vy > 1.65 && (g.bounces || 0) < 1) {
+          if (g.vy > 1.5 && (g.bounces || 0) < 1) {
             g.bounces = (g.bounces || 0) + 1;
-            g.vy = -g.vy * 0.26;
-            g.vx = g.vx * 0.55 + hitSlope * 1.45;
+            g.vy = -Math.min(2.2, g.vy * 0.32);
+            g.vx = g.vx * 0.6 + hitSlope * 2.6;
             g.vrot = g.vx / Math.max(6, g.size * 0.55);
             this._emitLandingPuff(g.x, g.y);
             continue;
@@ -8145,12 +8145,10 @@ var SnowDriftElement = class extends BaseElement {
           g.surfaceEl = hitSurf.el || null;
           g.isSticky = Boolean(hitSurf.isSticky);
           g.localXOffset = g.x - hitSurf.left;
-          const cardPowder = hitSurf.bins[Math.max(hitSurf.minBin, Math.min(hitSurf.maxBin, Math.round(g.localXOffset / BIN_PX)))] || 0;
-          g.y += Math.min(3.5, cardPowder * 0.15);
           g.localYOffset = g.y - hitSurf.top;
           g.burial = 0;
           g.snowCap = 0;
-          g.vx = Math.abs(hitSlope) > 0.055 ? g.vx * 0.52 + hitSlope * 1.15 : g.vx * 0.18;
+          g.vx = Math.abs(hitSlope) > 0.045 ? g.vx * 0.62 + hitSlope * 2.2 : g.vx * 0.18;
           g.vy = 0;
           g.vrot = 0;
           if (!g.countedLanded) {
@@ -8167,13 +8165,12 @@ var SnowDriftElement = class extends BaseElement {
           }
         } else if (floorOn && g.y >= groundY - 1) {
           const floorSlope = sampleFloorSlope(this._bottomBins, gBin, BIN_PX);
-          if (g.vy > 1.65 && (g.bounces || 0) < 1) {
+          if (g.vy > 1.5 && (g.bounces || 0) < 1) {
             g.bounces = (g.bounces || 0) + 1;
             g.y = groundY - 1;
-            g.vy = -g.vy * 0.28;
-            g.vx = g.vx * 0.55 + floorSlope * 1.55;
+            g.vy = -Math.min(2.4, g.vy * 0.34);
+            g.vx = g.vx * 0.62 + floorSlope * 3;
             g.vrot = g.vx / Math.max(6, g.size * 0.55);
-            depositBottom(this._bottomBins, g.x / BIN_PX, 2, maxBottomH, 0.7);
             this._emitLandingPuff(g.x, groundY);
             continue;
           }
@@ -8183,14 +8180,12 @@ var SnowDriftElement = class extends BaseElement {
           g.landed = true;
           g.surfaceEl = null;
           g.isSticky = true;
-          const floorPowder = this._bottomBins[gBin] || 0;
-          g.y = groundY + 1 + Math.min(4.5, floorPowder * 0.08);
+          g.y = groundY + 1;
           g.burial = 0;
           g.snowCap = 0;
-          g.vx = Math.abs(floorSlope) > 0.045 ? g.vx * 0.55 + floorSlope * 1.2 : g.vx * 0.18;
+          g.vx = Math.abs(floorSlope) > 0.035 ? g.vx * 0.65 + floorSlope * 2.4 : g.vx * 0.18;
           g.vy = 0;
           g.vrot = 0;
-          depositBottom(this._bottomBins, g.x / BIN_PX, 2.4, maxBottomH, 0.9);
           if (!g.countedLanded) {
             g.countedLanded = true;
             this._stats.giftsDropped++;

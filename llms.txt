@@ -1,4 +1,4 @@
-# @wojcieh/snow-drift (<snow-drift>) v2.2.1
+# @wojcieh/snow-drift (<snow-drift>) v2.2.2
 
 > Zero-dependency (`49.7 KB` brotli / `57.6 KB` gzip) Web Component for winter snowfall and 1D heightmap snowbanks on real DOM elements: circular `border-radius` snow caps, glyph-contour headline drifts, a 360-degree SVG Radial Effects Wheel with EN/PL/DE i18n (`lang`), icicles, wind cornices, Aurora Borealis, window frost, snowballs, winter birds, smoking chimneys, a Santa sleigh convoy with tumbling gifts and Rudolph nose defrost (thermal plow & mole tunnel), a WebGL2 crystal storm shader, and a Web Audio synthesizer (celesta *Jingle Bells*, brass jingles, hooves, and optional `santa-audio-src`). SSR-safe and framework-agnostic.
 
