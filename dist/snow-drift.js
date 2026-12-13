@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v2.2.2 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v2.2.3 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 
 // src/physics.js
 var BIN_PX = 5;
@@ -1142,18 +1142,23 @@ function drawSantaGifts(ctx, giftList, isDark) {
     const snowCap = g.landed ? Math.max(0, Math.min(1, g.snowCap || 0)) : 0;
     if (burial >= sz * 1.15 || snowCap >= 0.99) continue;
     const half = sz * 0.5;
-    const rolling = g.landed && burial <= 3 && snowCap < 0.15 && Math.abs(g.vx || 0) > 0.06;
+    const rolling = g.landed && burial <= 3 && snowCap < 0.2 && Math.abs(g.vx || 0) > 0.06;
     const idleCycle = (g.restFrames + Math.floor((g.idlePhase || 0) * 22)) % 150;
-    const wiggle = g.landed && burial <= 2.5 && snowCap < 0.15 && !rolling && idleCycle < 26 ? Math.sin(idleCycle / 26 * Math.PI * 4) * 0.11 : 0;
+    const wiggle = g.landed && burial <= 2.5 && snowCap < 0.22 && !rolling && idleCycle < 26 ? Math.sin(idleCycle / 26 * Math.PI * 4) * 0.11 : 0;
     const cornerLift = rolling ? Math.abs(Math.sin(g.rot * 2)) * sz * 0.14 : 0;
     const onFloor = g.landed && !g.surfaceEl;
-    const snowSink = onFloor && snowCap > 0.2 ? (snowCap - 0.2) / 0.8 * (sz * 1.2) : 0;
-    const snowFade = !onFloor && snowCap > 0.65 ? Math.max(0, 1 - (snowCap - 0.65) / 0.34) : 1;
+    const snowSink = snowCap > 0.28 ? (snowCap - 0.28) / 0.72 * (sz * 1.15) : 0;
     ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha * snowFade));
+    if (!onFloor && g.clipY > 0) {
+      ctx.beginPath();
+      ctx.rect(g.x - sz * 2.5, 0, sz * 5, g.clipY - 0.5);
+      ctx.clip();
+    }
+    ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha));
     ctx.translate(g.x, g.y - half * 0.85 - cornerLift + snowSink);
-    ctx.rotate(g.rot + wiggle);
-    if (g.landed && burial <= 2 && snowCap < 0.25) {
+    const drawRot = g.rot + wiggle;
+    ctx.rotate(drawRot);
+    if (g.landed && burial <= 2 && snowCap < 0.3) {
       ctx.fillStyle = isDark ? "rgba(2, 6, 23, 0.38)" : "rgba(15, 23, 42, 0.18)";
       ctx.beginPath();
       ctx.ellipse(0, half + 0.8, half * 1.05, 2.2, 0, 0, Math.PI * 2);
@@ -1181,16 +1186,16 @@ function drawSantaGifts(ctx, giftList, isDark) {
     ctx.beginPath();
     ctx.ellipse(sz * 0.2, -half - 2.3, sz * 0.2, sz * 0.13, 0.35, 0, Math.PI * 2);
     ctx.stroke();
-    if (snowCap > 0.04) {
-      const capFrac = Math.min(1, snowCap / 0.55);
-      const capH = sz * (0.09 + 0.19 * capFrac);
-      const drapeY = -half + sz * (0.14 + (onFloor ? 0.34 : 0.86) * capFrac);
-      ctx.fillStyle = isDark ? "rgba(236, 246, 255, 0.96)" : "rgba(214, 232, 250, 0.97)";
+    if (snowCap > 0.12 && burial < sz * 0.65) {
+      ctx.rotate(-drawRot);
+      const capFrac = Math.min(1, (snowCap - 0.12) / 0.65);
+      const capH = sz * (0.06 + 0.13 * capFrac);
+      const topY = -half + 1;
+      ctx.fillStyle = isDark ? "rgba(236, 246, 255, 0.92)" : "rgba(214, 232, 250, 0.94)";
       ctx.beginPath();
-      ctx.moveTo(-half - 1.4, drapeY);
-      ctx.quadraticCurveTo(-half - 1.2, -half - capH * 0.5, 0, -half - capH);
-      ctx.quadraticCurveTo(half + 1.2, -half - capH * 0.5, half + 1.4, drapeY);
-      ctx.quadraticCurveTo(0, drapeY + 1.8, -half - 1.4, drapeY);
+      ctx.moveTo(-half * 0.92, topY + capH * 0.65);
+      ctx.quadraticCurveTo(0, topY - capH, half * 0.92, topY + capH * 0.65);
+      ctx.quadraticCurveTo(0, topY + capH * 1.05, -half * 0.92, topY + capH * 0.65);
       ctx.closePath();
       ctx.fill();
     }
@@ -7849,7 +7854,7 @@ var SnowDriftElement = class extends BaseElement {
     const cfg = modeConfig(this._currentMode);
     const ambientThaw = this._thawMode === "ambient";
     const warmCursor = this._thawMode === "cursor" || ambientThaw;
-    const snowAccumRate = ambientThaw ? -8e-3 : Math.max(7e-4, 32e-4 * cfg.depositMult);
+    const snowAccumRate = ambientThaw ? -8e-3 : Math.max(3e-4, 11e-4 * cfg.depositMult);
     for (let i = this._santaGifts.length - 1; i >= 0; i--) {
       const g = this._santaGifts[i];
       if (g.landed) {
@@ -7861,19 +7866,13 @@ var SnowDriftElement = class extends BaseElement {
             continue;
           }
         }
-        if (Math.abs(g.vx || 0) < 0.35) {
-          g.snowCap = Math.max(0, Math.min(1, (g.snowCap || 0) + snowAccumRate));
-        } else if (g.snowCap > 0) {
-          g.snowCap = Math.max(0, g.snowCap - 0.03);
-        }
-        if (g.snowCap > 0 && (this._interactiveEnabled || warmCursor) && this._mouseX > -100 && Math.hypot(this._mouseX - g.x, this._mouseY - (g.y - g.size * 0.5)) < (warmCursor ? 64 : 44)) {
-          g.snowCap = Math.max(0, g.snowCap - (warmCursor ? 0.14 : 0.08));
-        }
+        let localSnowDepth = 0;
         if (g.surfaceEl) {
           if (!g.surfaceEl.isConnected) {
             g.surfaceEl = null;
             g.isSticky = false;
             g.landed = false;
+            g.clipY = 0;
             continue;
           }
           let hostSurf = null;
@@ -7890,7 +7889,9 @@ var SnowDriftElement = class extends BaseElement {
               hostSurf.minBin,
               Math.min(hostSurf.maxBin, Math.round(g.localXOffset / BIN_PX))
             );
-            const cardSnowY0 = baseSurfaceY(hostSurf, curB, BIN_PX) - hostSurf.bins[curB] + 1;
+            const cardBaseY0 = baseSurfaceY(hostSurf, curB, BIN_PX);
+            localSnowDepth = hostSurf.bins[curB] || 0;
+            const cardSnowY0 = cardBaseY0 - localSnowDepth + 1;
             let floorSnowY0 = this._h + 999;
             if (floorOn && this._bottomBins.length > 1) {
               const fb0 = Math.max(
@@ -7900,7 +7901,7 @@ var SnowDriftElement = class extends BaseElement {
               floorSnowY0 = this._h - this._bottomBins[fb0] + 1;
             }
             g.burial = Math.max(0, g.y - Math.min(cardSnowY0, floorSnowY0));
-            if (g.burial > 7 || (g.snowCap || 0) > 0.55) {
+            if (g.burial > Math.max(8, g.size * 0.55) || (g.snowCap || 0) > 0.72) {
               g.vx = 0;
               g.vrot = 0;
             } else {
@@ -7916,7 +7917,8 @@ var SnowDriftElement = class extends BaseElement {
                   Math.min(hostSurf.maxBin, Math.round(nextLocalX / BIN_PX))
                 );
                 const nextCardY = baseSurfaceY(hostSurf, nextB, BIN_PX) - hostSurf.bins[nextB] + 1;
-                if (nextCardY >= g.y - 5.5) {
+                const stepTol = Math.abs(g.vx) > 0.5 ? 8.5 : 5.5;
+                if (nextCardY >= g.y - stepTol) {
                   g.vx = Math.abs(nextVx) < 0.035 && Math.abs(slope) <= 0.045 ? 0 : nextVx;
                   g.localXOffset = nextLocalX;
                   g.rot += g.vx / Math.max(6, g.size * 0.52);
@@ -7935,6 +7937,7 @@ var SnowDriftElement = class extends BaseElement {
                 g.isSticky = false;
                 g.landed = false;
                 g.burial = 0;
+                g.clipY = 0;
                 g.vy = 0.45;
                 g.vrot = g.vx / Math.max(7, g.size * 0.55);
                 continue;
@@ -7944,7 +7947,10 @@ var SnowDriftElement = class extends BaseElement {
               hostSurf.minBin,
               Math.min(hostSurf.maxBin, Math.round(g.localXOffset / BIN_PX))
             );
-            const cardSnowY = baseSurfaceY(hostSurf, bIdx, BIN_PX) - hostSurf.bins[bIdx] + 1;
+            const cardBaseY = baseSurfaceY(hostSurf, bIdx, BIN_PX);
+            g.clipY = cardBaseY;
+            localSnowDepth = hostSurf.bins[bIdx] || 0;
+            const cardSnowY = cardBaseY - localSnowDepth + 1;
             let floorSnowY = this._h + 999;
             if (floorOn && this._bottomBins.length > 1) {
               const fb = Math.max(
@@ -7958,6 +7964,7 @@ var SnowDriftElement = class extends BaseElement {
               g.isSticky = false;
               g.landed = false;
               g.burial = 0;
+              g.clipY = 0;
               g.vy = 0.35;
               g.vrot = g.vx / Math.max(7, g.size * 0.55);
               continue;
@@ -7972,14 +7979,16 @@ var SnowDriftElement = class extends BaseElement {
             continue;
           }
         } else if (floorOn && this._bottomBins.length > 1) {
+          g.clipY = 0;
           const fb0 = Math.max(
             0,
             Math.min(this._bottomBins.length - 1, Math.round(g.x / BIN_PX))
           );
-          const rawSnowY0 = this._h - this._bottomBins[fb0] + 1;
+          localSnowDepth = this._bottomBins[fb0] || 0;
+          const rawSnowY0 = this._h - localSnowDepth + 1;
           const snowY0 = isMobile ? Math.min(rawSnowY0, this._h - 8) : rawSnowY0;
           g.burial = Math.max(0, g.y - snowY0);
-          if (g.burial > 7 || (g.snowCap || 0) > 0.55) {
+          if (g.burial > Math.max(8, g.size * 0.55) || (g.snowCap || 0) > 0.72) {
             g.vx = 0;
             g.vrot = 0;
           } else {
@@ -8004,7 +8013,8 @@ var SnowDriftElement = class extends BaseElement {
               );
               const rawNextY = this._h - this._bottomBins[nextFb] + 1;
               const nextSnowY = isMobile ? Math.min(rawNextY, this._h - 8) : rawNextY;
-              if (nextSnowY >= g.y - 5.5) {
+              const stepTol = Math.abs(g.vx) > 0.5 ? 8.5 : 5.5;
+              if (nextSnowY >= g.y - stepTol) {
                 g.vx = Math.abs(bouncedVx) < 0.035 && Math.abs(slope) <= 0.035 ? 0 : bouncedVx;
                 g.x = nextX;
                 g.rot += g.vx / Math.max(6, g.size * 0.52);
@@ -8031,7 +8041,8 @@ var SnowDriftElement = class extends BaseElement {
             0,
             Math.min(this._bottomBins.length - 1, Math.round(g.x / BIN_PX))
           );
-          const rawFloorY = this._h - this._bottomBins[fb] + 1;
+          localSnowDepth = this._bottomBins[fb] || 0;
+          const rawFloorY = this._h - localSnowDepth + 1;
           const targetY = isMobile ? Math.min(rawFloorY, this._h - 8) : rawFloorY;
           if (targetY - g.y > 10) {
             g.landed = false;
@@ -8044,6 +8055,14 @@ var SnowDriftElement = class extends BaseElement {
           } else {
             g.burial = g.y - targetY;
           }
+        }
+        if (Math.abs(g.vx || 0) < 0.35 && (ambientThaw || localSnowDepth >= 5)) {
+          g.snowCap = Math.max(0, Math.min(1, (g.snowCap || 0) + snowAccumRate));
+        } else if (g.snowCap > 0 && Math.abs(g.vx || 0) >= 0.35) {
+          g.snowCap = Math.max(0, g.snowCap - 0.03);
+        }
+        if (g.snowCap > 0 && (this._interactiveEnabled || warmCursor) && this._mouseX > -100 && Math.hypot(this._mouseX - g.x, this._mouseY - (g.y - g.size * 0.5)) < (warmCursor ? 64 : 44)) {
+          g.snowCap = Math.max(0, g.snowCap - (warmCursor ? 0.14 : 0.08));
         }
         continue;
       }
@@ -8091,7 +8110,7 @@ var SnowDriftElement = class extends BaseElement {
             hitSurf = surf;
             hitSlope = sampleSurfaceSlope(surf, bIdx, BIN_PX);
             g.y = topY + 1;
-            depositOnSurface(surf, localBin, 2.2, 0.9, BIN_PX);
+            g.clipY = baseY;
             break;
           }
         }
@@ -8144,6 +8163,7 @@ var SnowDriftElement = class extends BaseElement {
           g.surfaceEl = null;
           g.isSticky = true;
           g.y = groundY + 1;
+          g.clipY = 0;
           g.burial = 0;
           g.snowCap = 0;
           g.vx = Math.abs(floorSlope) > 0.035 ? g.vx * 0.65 + floorSlope * 2.4 : g.vx * 0.18;

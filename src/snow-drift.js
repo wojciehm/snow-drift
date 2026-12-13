@@ -2811,7 +2811,7 @@ export class SnowDriftElement extends BaseElement {
     const warmCursor = this._thawMode === "cursor" || ambientThaw;
     const snowAccumRate = ambientThaw
       ? -0.008
-      : Math.max(0.0007, 0.0032 * cfg.depositMult);
+      : Math.max(0.0003, 0.0011 * cfg.depositMult);
 
     for (let i = this._santaGifts.length - 1; i >= 0; i--) {
       const g = this._santaGifts[i];
@@ -2824,27 +2824,13 @@ export class SnowDriftElement extends BaseElement {
             continue;
           }
         }
-        // Fallen snow accumulates directly on resting gifts (rolling fast shakes powder off!)
-        if (Math.abs(g.vx || 0) < 0.35) {
-          g.snowCap = Math.max(0, Math.min(1, (g.snowCap || 0) + snowAccumRate));
-        } else if (g.snowCap > 0) {
-          g.snowCap = Math.max(0, g.snowCap - 0.03);
-        }
-        // Cursor brush or warm cursor sweeps accumulated snow off a buried gift
-        if (
-          g.snowCap > 0 &&
-          (this._interactiveEnabled || warmCursor) &&
-          this._mouseX > -100 &&
-          Math.hypot(this._mouseX - g.x, this._mouseY - (g.y - g.size * 0.5)) <
-            (warmCursor ? 64 : 44)
-        ) {
-          g.snowCap = Math.max(0, g.snowCap - (warmCursor ? 0.14 : 0.08));
-        }
+        let localSnowDepth = 0;
         if (g.surfaceEl) {
           if (!g.surfaceEl.isConnected) {
             g.surfaceEl = null;
             g.isSticky = false;
             g.landed = false;
+            g.clipY = 0;
             continue;
           }
           let hostSurf = null;
@@ -2861,7 +2847,9 @@ export class SnowDriftElement extends BaseElement {
               hostSurf.minBin,
               Math.min(hostSurf.maxBin, Math.round(g.localXOffset / BIN_PX))
             );
-            const cardSnowY0 = baseSurfaceY(hostSurf, curB, BIN_PX) - hostSurf.bins[curB] + 1;
+            const cardBaseY0 = baseSurfaceY(hostSurf, curB, BIN_PX);
+            localSnowDepth = hostSurf.bins[curB] || 0;
+            const cardSnowY0 = cardBaseY0 - localSnowDepth + 1;
             let floorSnowY0 = this._h + 999;
             if (floorOn && this._bottomBins.length > 1) {
               const fb0 = Math.max(
@@ -2872,7 +2860,7 @@ export class SnowDriftElement extends BaseElement {
             }
             g.burial = Math.max(0, g.y - Math.min(cardSnowY0, floorSnowY0));
 
-            if (g.burial > 7 || (g.snowCap || 0) > 0.55) {
+            if (g.burial > Math.max(8, g.size * 0.55) || (g.snowCap || 0) > 0.72) {
               // Snow piled around/over the gift — pinned in place, never floats up!
               g.vx = 0;
               g.vrot = 0;
@@ -2890,7 +2878,8 @@ export class SnowDriftElement extends BaseElement {
                 );
                 const nextCardY =
                   baseSurfaceY(hostSurf, nextB, BIN_PX) - hostSurf.bins[nextB] + 1;
-                if (nextCardY >= g.y - 5.5) {
+                const stepTol = Math.abs(g.vx) > 0.5 ? 8.5 : 5.5;
+                if (nextCardY >= g.y - stepTol) {
                   g.vx = Math.abs(nextVx) < 0.035 && Math.abs(slope) <= 0.045 ? 0 : nextVx;
                   g.localXOffset = nextLocalX;
                   g.rot += g.vx / Math.max(6, g.size * 0.52);
@@ -2911,6 +2900,7 @@ export class SnowDriftElement extends BaseElement {
                 g.isSticky = false;
                 g.landed = false;
                 g.burial = 0;
+                g.clipY = 0;
                 g.vy = 0.45;
                 g.vrot = g.vx / Math.max(7, g.size * 0.55);
                 continue;
@@ -2921,7 +2911,10 @@ export class SnowDriftElement extends BaseElement {
               hostSurf.minBin,
               Math.min(hostSurf.maxBin, Math.round(g.localXOffset / BIN_PX))
             );
-            const cardSnowY = baseSurfaceY(hostSurf, bIdx, BIN_PX) - hostSurf.bins[bIdx] + 1;
+            const cardBaseY = baseSurfaceY(hostSurf, bIdx, BIN_PX);
+            g.clipY = cardBaseY;
+            localSnowDepth = hostSurf.bins[bIdx] || 0;
+            const cardSnowY = cardBaseY - localSnowDepth + 1;
             let floorSnowY = this._h + 999;
             if (floorOn && this._bottomBins.length > 1) {
               const fb = Math.max(
@@ -2936,6 +2929,7 @@ export class SnowDriftElement extends BaseElement {
               g.isSticky = false;
               g.landed = false;
               g.burial = 0;
+              g.clipY = 0;
               g.vy = 0.35;
               g.vrot = g.vx / Math.max(7, g.size * 0.55);
               continue;
@@ -2950,15 +2944,17 @@ export class SnowDriftElement extends BaseElement {
             continue;
           }
         } else if (floorOn && this._bottomBins.length > 1) {
+          g.clipY = 0;
           const fb0 = Math.max(
             0,
             Math.min(this._bottomBins.length - 1, Math.round(g.x / BIN_PX))
           );
-          const rawSnowY0 = this._h - this._bottomBins[fb0] + 1;
+          localSnowDepth = this._bottomBins[fb0] || 0;
+          const rawSnowY0 = this._h - localSnowDepth + 1;
           const snowY0 = isMobile ? Math.min(rawSnowY0, this._h - 8) : rawSnowY0;
           g.burial = Math.max(0, g.y - snowY0);
 
-          if (g.burial > 7 || (g.snowCap || 0) > 0.55) {
+          if (g.burial > Math.max(8, g.size * 0.55) || (g.snowCap || 0) > 0.72) {
             // Fresh snow has fallen over the gift — buried and pinned in place!
             g.vx = 0;
             g.vrot = 0;
@@ -2984,7 +2980,8 @@ export class SnowDriftElement extends BaseElement {
               );
               const rawNextY = this._h - this._bottomBins[nextFb] + 1;
               const nextSnowY = isMobile ? Math.min(rawNextY, this._h - 8) : rawNextY;
-              if (nextSnowY >= g.y - 5.5) {
+              const stepTol = Math.abs(g.vx) > 0.5 ? 8.5 : 5.5;
+              if (nextSnowY >= g.y - stepTol) {
                 g.vx = Math.abs(bouncedVx) < 0.035 && Math.abs(slope) <= 0.035 ? 0 : bouncedVx;
                 g.x = nextX;
                 g.rot += g.vx / Math.max(6, g.size * 0.52);
@@ -3016,7 +3013,8 @@ export class SnowDriftElement extends BaseElement {
             0,
             Math.min(this._bottomBins.length - 1, Math.round(g.x / BIN_PX))
           );
-          const rawFloorY = this._h - this._bottomBins[fb] + 1;
+          localSnowDepth = this._bottomBins[fb] || 0;
+          const rawFloorY = this._h - localSnowDepth + 1;
           const targetY = isMobile ? Math.min(rawFloorY, this._h - 8) : rawFloorY;
           // Gravity ONLY drops the gift if snow beneath was dug/melted away — never pushes it upward!
           if (targetY - g.y > 10) {
@@ -3030,6 +3028,22 @@ export class SnowDriftElement extends BaseElement {
           } else {
             g.burial = g.y - targetY;
           }
+        }
+        // Fallen snow slowly accumulates only when resting on real snow (rolling fast shakes powder off!)
+        if (Math.abs(g.vx || 0) < 0.35 && (ambientThaw || localSnowDepth >= 5)) {
+          g.snowCap = Math.max(0, Math.min(1, (g.snowCap || 0) + snowAccumRate));
+        } else if (g.snowCap > 0 && Math.abs(g.vx || 0) >= 0.35) {
+          g.snowCap = Math.max(0, g.snowCap - 0.03);
+        }
+        // Cursor brush or warm cursor sweeps accumulated snow off a buried gift
+        if (
+          g.snowCap > 0 &&
+          (this._interactiveEnabled || warmCursor) &&
+          this._mouseX > -100 &&
+          Math.hypot(this._mouseX - g.x, this._mouseY - (g.y - g.size * 0.5)) <
+            (warmCursor ? 64 : 44)
+        ) {
+          g.snowCap = Math.max(0, g.snowCap - (warmCursor ? 0.14 : 0.08));
         }
         continue;
       }
@@ -3086,7 +3100,7 @@ export class SnowDriftElement extends BaseElement {
             hitSurf = surf;
             hitSlope = sampleSurfaceSlope(surf, bIdx, BIN_PX);
             g.y = topY + 1;
-            depositOnSurface(surf, localBin, 2.2, 0.9, BIN_PX);
+            g.clipY = baseY;
             break;
           }
         }
@@ -3143,6 +3157,7 @@ export class SnowDriftElement extends BaseElement {
           g.surfaceEl = null;
           g.isSticky = true;
           g.y = groundY + 1;
+          g.clipY = 0;
           g.burial = 0;
           g.snowCap = 0;
           g.vx = Math.abs(floorSlope) > 0.035 ? g.vx * 0.65 + floorSlope * 2.4 : g.vx * 0.18;
