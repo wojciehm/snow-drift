@@ -1,4 +1,4 @@
-/*! @wojcieh/snow-drift v2.2.0 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
+/*! @wojcieh/snow-drift v2.2.1 | MIT License | (c) 2026 Wojciech Marusiak (https://www.wojcieh.net) */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -1183,9 +1183,11 @@ function drawSantaGifts(ctx, giftList, isDark) {
     const idleCycle = (g.restFrames + Math.floor((g.idlePhase || 0) * 22)) % 150;
     const wiggle = g.landed && burial <= 2.5 && snowCap < 0.15 && !rolling && idleCycle < 26 ? Math.sin(idleCycle / 26 * Math.PI * 4) * 0.11 : 0;
     const cornerLift = rolling ? Math.abs(Math.sin(g.rot * 2)) * sz * 0.14 : 0;
-    const snowSink = snowCap > 0.25 ? (snowCap - 0.25) / 0.75 * (sz * 1.15) : 0;
+    const onFloor = g.landed && !g.surfaceEl;
+    const snowSink = onFloor && snowCap > 0.2 ? (snowCap - 0.2) / 0.8 * (sz * 1.2) : 0;
+    const snowFade = !onFloor && snowCap > 0.65 ? Math.max(0, 1 - (snowCap - 0.65) / 0.34) : 1;
     ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha));
+    ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha * snowFade));
     ctx.translate(g.x, g.y - half * 0.85 - cornerLift + snowSink);
     ctx.rotate(g.rot + wiggle);
     if (g.landed && burial <= 2 && snowCap < 0.25) {
@@ -1219,7 +1221,7 @@ function drawSantaGifts(ctx, giftList, isDark) {
     if (snowCap > 0.04) {
       const capFrac = Math.min(1, snowCap / 0.55);
       const capH = sz * (0.09 + 0.19 * capFrac);
-      const drapeY = -half + sz * (0.14 + 0.34 * capFrac);
+      const drapeY = -half + sz * (0.14 + (onFloor ? 0.34 : 0.86) * capFrac);
       ctx.fillStyle = isDark ? "rgba(236, 246, 255, 0.96)" : "rgba(214, 232, 250, 0.97)";
       ctx.beginPath();
       ctx.moveTo(-half - 1.4, drapeY);
@@ -7884,7 +7886,7 @@ var SnowDriftElement = class extends BaseElement {
     const cfg = modeConfig(this._currentMode);
     const ambientThaw = this._thawMode === "ambient";
     const warmCursor = this._thawMode === "cursor" || ambientThaw;
-    const snowAccumRate = ambientThaw ? -8e-3 : 24e-4 * cfg.depositMult;
+    const snowAccumRate = ambientThaw ? -8e-3 : Math.max(7e-4, 32e-4 * cfg.depositMult);
     for (let i = this._santaGifts.length - 1; i >= 0; i--) {
       const g = this._santaGifts[i];
       if (g.landed) {
@@ -7896,10 +7898,10 @@ var SnowDriftElement = class extends BaseElement {
             continue;
           }
         }
-        if (Math.abs(g.vx || 0) < 0.12) {
+        if (Math.abs(g.vx || 0) < 0.45) {
           g.snowCap = Math.max(0, Math.min(1, (g.snowCap || 0) + snowAccumRate));
         } else if (g.snowCap > 0) {
-          g.snowCap = Math.max(0, g.snowCap - 0.025);
+          g.snowCap = Math.max(0, g.snowCap - 0.02);
         }
         if (g.snowCap > 0 && (this._interactiveEnabled || warmCursor) && this._mouseX > -100 && Math.hypot(this._mouseX - g.x, this._mouseY - (g.y - g.size * 0.5)) < (warmCursor ? 64 : 44)) {
           g.snowCap = Math.max(0, g.snowCap - (warmCursor ? 0.14 : 0.08));
@@ -7943,7 +7945,7 @@ var SnowDriftElement = class extends BaseElement {
               if (Math.abs(slope) > 0.055 || Math.abs(g.vx) > 0.05) {
                 const nextVx = Math.max(
                   -4.2,
-                  Math.min(4.2, (g.vx + slope * 0.34 + this._windCurrent * 6e-3) * 0.91)
+                  Math.min(4.2, (g.vx + slope * 0.34) * 0.9)
                 );
                 const nextLocalX = g.localXOffset + nextVx;
                 const nextB = Math.max(
@@ -8022,7 +8024,7 @@ var SnowDriftElement = class extends BaseElement {
             if (Math.abs(slope) > 0.045 || Math.abs(g.vx) > 0.05) {
               const nextVx = Math.max(
                 -4.6,
-                Math.min(4.6, (g.vx + slope * 0.36 + this._windCurrent * 8e-3) * 0.925)
+                Math.min(4.6, (g.vx + slope * 0.36) * 0.91)
               );
               let nextX = g.x + nextVx;
               let bouncedVx = nextVx;

@@ -1026,11 +1026,13 @@ export function drawSantaGifts(ctx, giftList, isDark) {
         : 0;
     // Square box lifts slightly on its corners while tumbling down a snow slope
     const cornerLift = rolling ? Math.abs(Math.sin(g.rot * 2)) * sz * 0.14 : 0;
-    // As fallen snow piles onto a gift resting on a capped drift/card, it gradually settles down into the snow
-    const snowSink = snowCap > 0.25 ? ((snowCap - 0.25) / 0.75) * (sz * 1.15) : 0;
+    // Floor gifts sink smoothly behind the solid bottom snowbank; card gifts stay above the card edge and get snowed over in place
+    const onFloor = g.landed && !g.surfaceEl;
+    const snowSink = onFloor && snowCap > 0.2 ? ((snowCap - 0.2) / 0.8) * (sz * 1.2) : 0;
+    const snowFade = !onFloor && snowCap > 0.65 ? Math.max(0, 1 - (snowCap - 0.65) / 0.34) : 1;
 
     ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha));
+    ctx.globalAlpha = Math.max(0, Math.min(1, g.alpha * snowFade));
     ctx.translate(g.x, g.y - half * 0.85 - cornerLift + snowSink);
     ctx.rotate(g.rot + wiggle);
 
@@ -1069,11 +1071,11 @@ export function drawSantaGifts(ctx, giftList, isDark) {
     ctx.ellipse(sz * 0.2, -half - 2.3, sz * 0.2, sz * 0.13, 0.35, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Cute soft snow pillow accumulating on the gift lid as it gets snowed under
+    // Soft snow pillow accumulating on the gift lid (and enveloping card gifts cleanly into the card drift)
     if (snowCap > 0.04) {
       const capFrac = Math.min(1, snowCap / 0.55);
       const capH = sz * (0.09 + 0.19 * capFrac);
-      const drapeY = -half + sz * (0.14 + 0.34 * capFrac);
+      const drapeY = -half + sz * (0.14 + (onFloor ? 0.34 : 0.86) * capFrac);
       ctx.fillStyle = isDark ? "rgba(236, 246, 255, 0.96)" : "rgba(214, 232, 250, 0.97)";
       ctx.beginPath();
       ctx.moveTo(-half - 1.4, drapeY);

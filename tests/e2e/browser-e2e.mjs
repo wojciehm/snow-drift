@@ -993,9 +993,13 @@ try {
         document.body.innerHTML = `<snow-drift mode="blizzard" bury="always" max-floor-height="100vh" interactive="false" persist santa="off"></snow-drift>`;
         await new Promise((r) => setTimeout(r, 90));
         const el = document.querySelector("snow-drift");
+        let landedX = null;
         let landedY = null;
         el.addEventListener("snow-drift:gift", (e) => {
-          if (e.detail.action === "landed") landedY = e.detail.y;
+          if (e.detail.action === "landed") {
+            landedX = e.detail.x;
+            landedY = e.detail.y;
+          }
         });
         el.dropGift({ wake: true, x: 640, y: 610, count: 1 });
         for (let f = 0; f < 90 && landedY === null; f++) {
@@ -1006,8 +1010,8 @@ try {
         const dpr = canvas.width / 1280;
         const sampleRedness = (cx, cy) => {
           let maxChroma = 0;
-          for (let dx = -12; dx <= 12; dx += 4) {
-            for (let dy = -20; dy <= 0; dy += 4) {
+          for (let dx = -16; dx <= 16; dx += 4) {
+            for (let dy = -22; dy <= 0; dy += 4) {
               const p = ctx2d.getImageData(
                 Math.round((cx + dx) * dpr),
                 Math.round((cy + dy) * dpr),
@@ -1022,10 +1026,10 @@ try {
           }
           return maxChroma;
         };
-        const chromaExposed = sampleRedness(640, landedY);
+        const chromaExposed = landedX !== null ? sampleRedness(landedX, landedY) : 0;
         const snowPx = ctx2d.getImageData(Math.round(320 * dpr), Math.round(700 * dpr), 1, 1).data;
         const snowBaselineChroma = Math.max(snowPx[0], snowPx[1], snowPx[2]) - Math.min(snowPx[0], snowPx[1], snowPx[2]);
-        return { landedY, chromaExposed, snowBaselineChroma };
+        return { landedX, landedY, chromaExposed, snowBaselineChroma };
       });
       assert.ok(burialCheck.landedY !== null && burialCheck.landedY > 640, `Expected gift to land near y=660, got ${burialCheck.landedY}`);
       assert.ok(
@@ -1033,17 +1037,17 @@ try {
         `Expected vivid exposed gift right after landing, got chroma=${burialCheck.chromaExposed}`
       );
 
-      // Drag-throw snowballs straight onto bottomBins at x=640 to pile fresh snow ON TOP of the gift!
+      // Drag-throw snowballs straight onto bottomBins at landedX to pile fresh snow ON TOP of the gift!
       await page.evaluate(() => document.querySelector("snow-drift").setAttribute("snowballs", "true"));
       for (let b = 0; b < 8; b++) {
-        await page.mouse.move(560, 540);
+        await page.mouse.move(Math.max(80, burialCheck.landedX - 80), 540);
         await page.mouse.down();
-        await page.mouse.move(640, Math.min(712, burialCheck.landedY + 16), { steps: 3 });
+        await page.mouse.move(burialCheck.landedX, Math.min(712, burialCheck.landedY + 16), { steps: 3 });
         await page.mouse.up();
         await page.waitForTimeout(140);
       }
       // Wait for snowballs to land and bury the gift (frame-count loop so CI speed never races!)
-      const afterBurial = await page.evaluate(async (ly) => {
+      const afterBurial = await page.evaluate(async ({ lx, ly }) => {
         const el = document.querySelector("snow-drift");
         const canvas = el.shadowRoot.querySelector('canvas[part="canvas"]');
         const ctx2d = canvas.getContext("2d");
@@ -1053,7 +1057,7 @@ try {
           for (let dx = -16; dx <= 16; dx += 4) {
             for (let dy = -60; dy <= 0; dy += 4) {
               const p = ctx2d.getImageData(
-                Math.round((640 + dx) * dpr),
+                Math.round((lx + dx) * dpr),
                 Math.round((ly + dy) * dpr),
                 1,
                 1
@@ -1073,13 +1077,13 @@ try {
           if (maxChroma < 95) break;
         }
         return { maxChroma };
-      }, burialCheck.landedY);
+      }, { lx: burialCheck.landedX, ly: burialCheck.landedY });
       assert.ok(
         afterBurial.maxChroma < 95,
         `Expected gift to be buried under snow instead of floating up, got chroma=${afterBurial.maxChroma}`
       );
       // Clicking where the gift was buried must NOT unwrap it while hidden under snow!
-      await page.mouse.click(640, burialCheck.landedY - 8);
+      await page.mouse.click(burialCheck.landedX, burialCheck.landedY - 8);
       await page.waitForTimeout(60);
       const unwrappedAfterClick = await page.evaluate(
         () => document.querySelector("snow-drift").stats.giftsUnwrapped

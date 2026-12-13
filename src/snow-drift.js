@@ -2809,7 +2809,9 @@ export class SnowDriftElement extends BaseElement {
     const cfg = modeConfig(this._currentMode);
     const ambientThaw = this._thawMode === "ambient";
     const warmCursor = this._thawMode === "cursor" || ambientThaw;
-    const snowAccumRate = ambientThaw ? -0.008 : 0.0024 * cfg.depositMult;
+    const snowAccumRate = ambientThaw
+      ? -0.008
+      : Math.max(0.0007, 0.0032 * cfg.depositMult);
 
     for (let i = this._santaGifts.length - 1; i >= 0; i--) {
       const g = this._santaGifts[i];
@@ -2822,12 +2824,12 @@ export class SnowDriftElement extends BaseElement {
             continue;
           }
         }
-        // Fallen snow accumulates directly on top of resting gifts (even on capped 50vh drifts/cards!)
-        if (Math.abs(g.vx || 0) < 0.12) {
+        // Fallen snow accumulates directly on top of resting gifts (even in blizzard gusts or on capped 50vh drifts!)
+        if (Math.abs(g.vx || 0) < 0.45) {
           g.snowCap = Math.max(0, Math.min(1, (g.snowCap || 0) + snowAccumRate));
         } else if (g.snowCap > 0) {
-          // Rolling shakes loose powder off the box
-          g.snowCap = Math.max(0, g.snowCap - 0.025);
+          // Fast tumbling down a steep slope shakes loose powder off the box
+          g.snowCap = Math.max(0, g.snowCap - 0.02);
         }
         // Cursor brush or warm cursor sweeps accumulated snow off a buried gift
         if (
@@ -2880,7 +2882,7 @@ export class SnowDriftElement extends BaseElement {
               if (Math.abs(slope) > 0.055 || Math.abs(g.vx) > 0.05) {
                 const nextVx = Math.max(
                   -4.2,
-                  Math.min(4.2, (g.vx + slope * 0.34 + this._windCurrent * 0.006) * 0.91)
+                  Math.min(4.2, (g.vx + slope * 0.34) * 0.9)
                 );
                 const nextLocalX = g.localXOffset + nextVx;
                 const nextB = Math.max(
@@ -2966,7 +2968,7 @@ export class SnowDriftElement extends BaseElement {
             if (Math.abs(slope) > 0.045 || Math.abs(g.vx) > 0.05) {
               const nextVx = Math.max(
                 -4.6,
-                Math.min(4.6, (g.vx + slope * 0.36 + this._windCurrent * 0.008) * 0.925)
+                Math.min(4.6, (g.vx + slope * 0.36) * 0.91)
               );
               let nextX = g.x + nextVx;
               let bouncedVx = nextVx;
