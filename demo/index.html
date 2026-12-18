@@ -146,11 +146,22 @@
       flex-shrink: 0;
     }
 
-    .avatar-specimen span {
-      font-size: 2rem;
-      font-weight: 700;
-      letter-spacing: -0.04em;
+    button.avatar-specimen {
+      padding: 0;
+      font: inherit;
       color: var(--accent);
+      cursor: pointer;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    button.avatar-specimen:hover {
+      transform: scale(1.05);
+      border-color: var(--accent);
+    }
+
+    button.avatar-specimen:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 4px;
     }
 
     .hero-copy h1 {
@@ -432,9 +443,12 @@
     </header>
 
     <section class="hero-stage">
-      <div class="avatar-specimen snow-surface" data-snow-light title="border-radius: 50% circular arc + warm lantern glow">
-        <span>W</span>
-      </div>
+      <button type="button" class="avatar-specimen snow-surface" data-snow-light data-snow-drift-wheel aria-label="Open 360° Effects Wheel" title="Open the 360° Effects Wheel">
+        <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3"/>
+          <path d="M12 2.5v6.5M12 15v6.5M2.5 12H9M15 12h6.5M5.3 5.3l4.6 4.6M14.1 14.1l4.6 4.6M18.7 5.3l-4.6 4.6M9.9 14.1l-4.6 4.6"/>
+        </svg>
+      </button>
       <div class="hero-copy">
         <h1 class="hero-headline">snow-drift physics for real DOM surfaces</h1>
         <p>
@@ -690,7 +704,6 @@
     santa-message="Ho ho ho!"
     storage-key="none"
     respect-reduced-motion="false"
-    controls="radial"
     telemetry-endpoint="https://www.wojcieh.net/api/winter-almanac"
   ></snow-drift>
 
